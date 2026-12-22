@@ -1,6 +1,6 @@
 // Canvas pointer interactions (Plan, Front Elevation, Side Elevation) and keyboard shortcuts.
 import { DEFAULT_WALL_HEIGHT_MM } from './units.js';
-import { generateId, computeBounds } from './state.js';
+import { generateId, computeBounds, getStoryRooms, getStoryBaseZ, roomStory } from './state.js';
 import {
   snapAxisPoint,
   getPlanCandidates,
@@ -135,12 +135,13 @@ export function attachCanvasInteractions(ctx) {
     };
     app.draftRect = {
       id: '__draft__',
+      story: app.activeStory,
       x: sx.value,
       y: sy.value,
       width: 0,
       depth: 0,
       height: app.project.defaultWallHeightMm || DEFAULT_WALL_HEIGHT_MM,
-      baseZ: 0,
+      baseZ: getStoryBaseZ(app.project, app.activeStory),
     };
     ctx.renderAll();
   });
@@ -151,7 +152,7 @@ export function attachCanvasInteractions(ctx) {
       const nextHov = hoverRoom ? hoverRoom.dataset.roomId : null;
       if (nextHov !== app.hoveredId) {
         app.hoveredId = nextHov;
-        ctx.renderCanvases();
+        ctx.renderOverlays();
       }
       return;
     }
@@ -167,16 +168,18 @@ export function attachCanvasInteractions(ctx) {
     const opts = snapOpts(e);
 
     if (app.drag.type === 'plan-draw') {
+      // Snap to ALL rooms (including 1st-floor ghost underlay) while blocking overlap only on active story
       const { xCandidates, yCandidates } = getPlanCandidates(app.project.rooms);
       const sx = snapAxisPoint(pt.x, xCandidates, opts);
       const sy = snapAxisPoint(pt.y, yCandidates, opts);
 
+      const sameStoryRooms = getStoryRooms(app.project.rooms, app.activeStory);
       const clamped = clampDrawRect(
         app.drag.anchorX,
         app.drag.anchorY,
         sx.value,
         sy.value,
-        app.project.rooms
+        sameStoryRooms
       );
 
       app.draftRect.x = clamped.x;
@@ -197,7 +200,7 @@ export function attachCanvasInteractions(ctx) {
           ? [{ pos: sy.guide.pos, from: Math.min(x1, sy.guide.refStart), to: Math.max(x2, sy.guide.refEnd) }]
           : [],
       };
-      ctx.renderCanvases();
+      ctx.renderOverlays();
       ctx.renderMetricsAndTitleBlock();
       return;
     }
@@ -223,10 +226,11 @@ export function attachCanvasInteractions(ctx) {
         room.id,
         opts
       );
+      const sameStoryRooms = getStoryRooms(app.project.rooms, roomStory(room));
       const resolved = resolveMovePosition(
         { x: room.x, y: room.y, width: room.width, depth: room.depth },
         { x: snapped.x, y: snapped.y, width: room.width, depth: room.depth },
-        app.project.rooms,
+        sameStoryRooms,
         room.id
       );
       room.x = resolved.x;
@@ -271,11 +275,12 @@ export function attachCanvasInteractions(ctx) {
         if (s.guide) yGuides.push({ pos: s.guide.pos, from: Math.min(left, s.guide.refStart), to: Math.max(right, s.guide.refEnd) });
       }
 
+      const sameStoryRooms = getStoryRooms(app.project.rooms, roomStory(room));
       const clamped = clampResizeRect(
         { x: room.x, y: room.y, width: room.width, depth: room.depth },
         { x: left, y: top, width: right - left, depth: bottom - top },
         h,
-        app.project.rooms,
+        sameStoryRooms,
         room.id,
         MIN_ROOM_MM
       );
@@ -307,22 +312,24 @@ export function attachCanvasInteractions(ctx) {
     if (d.type === 'plan-draw') {
       const rect = app.draftRect;
       app.draftRect = null;
+      const sameStoryRooms = getStoryRooms(app.project.rooms, app.activeStory);
       if (
         rect &&
         rect.width >= MIN_ROOM_MM &&
         rect.depth >= MIN_ROOM_MM &&
-        !overlapsAny(rect, app.project.rooms)
+        !overlapsAny(rect, sameStoryRooms)
       ) {
         app.history.push(app.project.rooms);
         const newRoom = {
           id: generateId('room'),
           name: ctx.nextRoomName(),
+          story: app.activeStory,
           x: rect.x,
           y: rect.y,
           width: rect.width,
           depth: rect.depth,
           height: app.project.defaultWallHeightMm || DEFAULT_WALL_HEIGHT_MM,
-          baseZ: 0,
+          baseZ: getStoryBaseZ(app.project, app.activeStory),
           tint: ctx.nextRoomTint(),
         };
         app.project.rooms.push(newRoom);
@@ -362,7 +369,7 @@ export function attachCanvasInteractions(ctx) {
   el.planSvg.addEventListener('pointerleave', () => {
     if (!app.drag && app.hoveredId) {
       app.hoveredId = null;
-      ctx.renderCanvases();
+      ctx.renderOverlays();
     }
   });
 
@@ -404,6 +411,7 @@ export function attachCanvasInteractions(ctx) {
 
     e.preventDefault();
     el.frontSvg.setPointerCapture(e.pointerId);
+    app.activeStory = roomStory(room);
     app.selectedId = room.id;
 
     const rect = el.frontSvg.getBoundingClientRect();
@@ -442,7 +450,7 @@ export function attachCanvasInteractions(ctx) {
       const nextHov = hoverRoom ? hoverRoom.dataset.roomId : null;
       if (nextHov !== app.hoveredId) {
         app.hoveredId = nextHov;
-        ctx.renderCanvases();
+        ctx.renderOverlays();
       }
       return;
     }
@@ -474,7 +482,8 @@ export function attachCanvasInteractions(ctx) {
         room.id,
         opts
       );
-      room.x = resolveAxisMove(room, 'x', snapped.x, app.project.rooms);
+      const sameStoryRooms = getStoryRooms(app.project.rooms, roomStory(room));
+      room.x = resolveAxisMove(room, 'x', snapped.x, sameStoryRooms);
       app.snapGuides = { x: snapped.guides.x, y: [], z: [] };
       ctx.renderAll();
       return;
@@ -506,11 +515,12 @@ export function attachCanvasInteractions(ctx) {
       const s = snapAxisPoint(worldX, xCandidates, opts);
       const right = orig.x + orig.width;
       const newLeft = Math.min(right - MIN_ROOM_MM, s.value);
+      const sameStoryRooms = getStoryRooms(app.project.rooms, roomStory(room));
       const clamped = clampResizeRect(
         { x: room.x, y: room.y, width: room.width, depth: room.depth },
         { x: newLeft, y: room.y, width: right - newLeft, depth: room.depth },
         'w',
-        app.project.rooms,
+        sameStoryRooms,
         room.id,
         MIN_ROOM_MM
       );
@@ -521,11 +531,12 @@ export function attachCanvasInteractions(ctx) {
       const { xCandidates } = getPlanCandidates(app.project.rooms, room.id);
       const s = snapAxisPoint(worldX, xCandidates, opts);
       const newRight = Math.max(orig.x + MIN_ROOM_MM, s.value);
+      const sameStoryRooms = getStoryRooms(app.project.rooms, roomStory(room));
       const clamped = clampResizeRect(
         { x: room.x, y: room.y, width: room.width, depth: room.depth },
         { x: orig.x, y: room.y, width: newRight - orig.x, depth: room.depth },
         'e',
-        app.project.rooms,
+        sameStoryRooms,
         room.id,
         MIN_ROOM_MM
       );
@@ -568,7 +579,7 @@ export function attachCanvasInteractions(ctx) {
   el.frontSvg.addEventListener('pointerleave', () => {
     if (!app.drag && app.hoveredId) {
       app.hoveredId = null;
-      ctx.renderCanvases();
+      ctx.renderOverlays();
     }
   });
 
@@ -590,6 +601,7 @@ export function attachCanvasInteractions(ctx) {
 
     e.preventDefault();
     el.sideSvg.setPointerCapture(e.pointerId);
+    app.activeStory = roomStory(room);
     app.selectedId = room.id;
 
     const rect = el.sideSvg.getBoundingClientRect();
@@ -647,7 +659,7 @@ export function attachCanvasInteractions(ctx) {
       const nextHov = hoverRoom ? hoverRoom.dataset.roomId : null;
       if (nextHov !== app.hoveredId) {
         app.hoveredId = nextHov;
-        ctx.renderCanvases();
+        ctx.renderOverlays();
       }
       return;
     }
@@ -700,7 +712,8 @@ export function attachCanvasInteractions(ctx) {
         room.id,
         opts
       );
-      room.y = resolveAxisMove(room, 'y', snapped.y, app.project.rooms);
+      const sameStoryRooms = getStoryRooms(app.project.rooms, roomStory(room));
+      room.y = resolveAxisMove(room, 'y', snapped.y, sameStoryRooms);
       app.snapGuides = { x: [], y: snapped.guides.y, z: [] };
       ctx.renderAll();
       return;
@@ -732,11 +745,12 @@ export function attachCanvasInteractions(ctx) {
       const s = snapAxisPoint(worldY, yCandidates, opts);
       const bottom = orig.y + orig.depth;
       const newTop = Math.min(bottom - MIN_ROOM_MM, s.value);
+      const sameStoryRooms = getStoryRooms(app.project.rooms, roomStory(room));
       const clamped = clampResizeRect(
         { x: room.x, y: room.y, width: room.width, depth: room.depth },
         { x: room.x, y: newTop, width: room.width, depth: bottom - newTop },
         'n',
-        app.project.rooms,
+        sameStoryRooms,
         room.id,
         MIN_ROOM_MM
       );
@@ -747,11 +761,12 @@ export function attachCanvasInteractions(ctx) {
       const { yCandidates } = getPlanCandidates(app.project.rooms, room.id);
       const s = snapAxisPoint(worldY, yCandidates, opts);
       const newBottom = Math.max(orig.y + MIN_ROOM_MM, s.value);
+      const sameStoryRooms = getStoryRooms(app.project.rooms, roomStory(room));
       const clamped = clampResizeRect(
         { x: room.x, y: room.y, width: room.width, depth: room.depth },
         { x: room.x, y: orig.y, width: room.width, depth: newBottom - orig.y },
         's',
-        app.project.rooms,
+        sameStoryRooms,
         room.id,
         MIN_ROOM_MM
       );
@@ -778,7 +793,7 @@ export function attachCanvasInteractions(ctx) {
   el.sideSvg.addEventListener('pointerleave', () => {
     if (!app.drag && app.hoveredId) {
       app.hoveredId = null;
-      ctx.renderCanvases();
+      ctx.renderOverlays();
     }
   });
 }
@@ -857,12 +872,20 @@ export function attachKeyboardShortcuts(ctx) {
       ctx.renderCanvases();
       return;
     }
+    if (e.key === '1') {
+      ctx.setActiveStory(1);
+      return;
+    }
+    if (e.key === '2') {
+      ctx.setActiveStory(2);
+      return;
+    }
     if (e.key === '0') {
       ctx.fitToView();
       return;
     }
 
-    // Arrow keys nudge selected room by snap increment (respecting non-overlap)
+    // Arrow keys nudge selected room by snap increment (respecting per-story non-overlap)
     if (app.selectedId && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
       const room = ctx.getSelectedRoom();
       if (!room) return;
@@ -874,7 +897,8 @@ export function attachKeyboardShortcuts(ctx) {
       if (e.key === 'ArrowRight') nextX += step;
       if (e.key === 'ArrowUp') nextY -= step;
       if (e.key === 'ArrowDown') nextY += step;
-      if (overlapsAny({ ...room, x: nextX, y: nextY }, app.project.rooms, room.id)) {
+      const sameStoryRooms = getStoryRooms(app.project.rooms, roomStory(room));
+      if (overlapsAny({ ...room, x: nextX, y: nextY }, sameStoryRooms, room.id)) {
         ctx.showToast('Cannot overlap another room');
         return;
       }

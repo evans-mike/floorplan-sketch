@@ -1,48 +1,98 @@
 // DOM UI rendering and control bindings (toolbar, inspector, room list, saved plans, metrics).
 import {
   DEFAULT_WALL_HEIGHT_MM,
+  SNAP_PRESETS,
   MM_PER_FOOT,
   MM_PER_METER,
   formatLength,
   formatArea,
   parseLength,
 } from './units.js';
-import { ROOM_TINTS, generateId, createBlankProject, getTint } from './state.js';
+import {
+  ROOM_TINTS,
+  generateId,
+  createBlankProject,
+  getTint,
+  getStoryRooms,
+  getStoryBaseZ,
+  hasSecondStory,
+  roomStory,
+} from './state.js';
 import { computePlanMetrics, roomPerimeterMm, overlapsAny } from './geometry.js';
 import { buildStandaloneSheetSvg } from './svg-render.js';
 import { listProjects, loadProject, loadProjectSvg, deleteProject } from './storage.js';
 import { downloadPng, downloadSvg } from './export.js';
 
+export function populateSnapOptions(ctx) {
+  const { app, el } = ctx;
+  const presets = SNAP_PRESETS[app.project.unitSystem];
+  el.snapStepSelect.innerHTML = '';
+  for (const p of presets) {
+    const opt = document.createElement('option');
+    opt.value = String(p.mm);
+    opt.textContent = p.label;
+    el.snapStepSelect.appendChild(opt);
+  }
+  let best = presets[2];
+  let bestDiff = Infinity;
+  for (const p of presets) {
+    const d = Math.abs(p.mm - app.snapStepMm);
+    if (d < bestDiff) {
+      bestDiff = d;
+      best = p;
+    }
+  }
+  app.snapStepMm = best.mm;
+  el.snapStepSelect.value = String(best.mm);
+}
+
+function formatAreaVal(areaMm2, u) {
+  if (u === 'metric') {
+    return `${(areaMm2 / (MM_PER_METER * MM_PER_METER)).toFixed(1)} m²`;
+  }
+  const sqft = areaMm2 / (MM_PER_FOOT * MM_PER_FOOT);
+  return `${sqft >= 100 ? Math.round(sqft) : Number(sqft.toFixed(1))} sq ft`;
+}
+
 export function renderMetricsAndTitleBlock(ctx) {
   const { app, el } = ctx;
-  const rooms = app.project.rooms;
+  const allRooms = app.project.rooms;
   const u = app.project.unitSystem;
-  const effectiveRooms =
-    app.draftRect && app.draftRect.width >= 20 && app.draftRect.depth >= 20
-      ? [...rooms, app.draftRect]
-      : rooms;
-  const metrics = computePlanMetrics(effectiveRooms);
+  const hasDraft = app.draftRect && app.draftRect.width >= 20 && app.draftRect.depth >= 20;
 
-  const areaText =
-    u === 'metric'
-      ? `${(metrics.netAreaMm2 / (MM_PER_METER * MM_PER_METER)).toFixed(1)} m²`
-      : `${
-          metrics.netAreaMm2 / (MM_PER_FOOT * MM_PER_FOOT) >= 100
-            ? Math.round(metrics.netAreaMm2 / (MM_PER_FOOT * MM_PER_FOOT))
-            : Number((metrics.netAreaMm2 / (MM_PER_FOOT * MM_PER_FOOT)).toFixed(1))
-        } sq ft`;
+  const story1Rooms = [
+    ...getStoryRooms(allRooms, 1),
+    ...(hasDraft && app.activeStory === 1 ? [app.draftRect] : []),
+  ];
+  const story2Rooms = [
+    ...getStoryRooms(allRooms, 2),
+    ...(hasDraft && app.activeStory === 2 ? [app.draftRect] : []),
+  ];
 
-  el.metricTotalArea.textContent = areaText;
-  el.metricTotalPerimeter.textContent = formatLength(metrics.totalPerimeterMm, u);
+  const m1 = computePlanMetrics(story1Rooms);
+  const m2 = computePlanMetrics(story2Rooms);
+  const activeMetrics = app.activeStory === 2 ? m2 : m1;
+  const activeCount = app.activeStory === 2 ? story2Rooms.length : story1Rooms.length;
+  const totalAreaMm2 = m1.netAreaMm2 + m2.netAreaMm2;
+
+  el.metricTotalArea.textContent = formatAreaVal(totalAreaMm2, u);
+  if (story2Rooms.length > 0) {
+    el.metricAreaBreakdown.textContent = `1F ${formatAreaVal(m1.netAreaMm2, u)} · 2F ${formatAreaVal(m2.netAreaMm2, u)}`;
+    el.metricAreaBreakdown.classList.remove('hidden');
+  } else {
+    el.metricAreaBreakdown.classList.add('hidden');
+  }
+
+  el.metricTotalPerimeter.textContent = formatLength(activeMetrics.totalPerimeterMm, u);
   el.metricOverallBounds.textContent =
-    effectiveRooms.length > 0
-      ? `${formatLength(metrics.boundingWidthMm, u, { compact: true })} × ${formatLength(
-          metrics.boundingDepthMm,
+    activeCount > 0
+      ? `${formatLength(activeMetrics.boundingWidthMm, u, { compact: true })} × ${formatLength(
+          activeMetrics.boundingDepthMm,
           u,
           { compact: true }
         )}`
       : '—';
-  el.metricRoomCount.textContent = String(effectiveRooms.length);
+  el.metricRoomCount.textContent = String(story1Rooms.length + story2Rooms.length);
 
   const defaultWallMm = app.project.defaultWallHeightMm || DEFAULT_WALL_HEIGHT_MM;
   el.tbProjectName.textContent = app.project.name || 'Untitled plan';
@@ -116,9 +166,11 @@ export function renderRoomList(ctx) {
     return;
   }
 
+  const multiStory = hasSecondStory(app.project);
   for (const r of rooms) {
     const tint = getTint(r.tint);
     const isSel = r.id === app.selectedId;
+    const st = roomStory(r);
     const li = document.createElement('li');
     li.className = `flex items-center gap-2 px-2 py-1.5 rounded border cursor-pointer ${
       isSel ? 'bg-blueprint-soft border-[#B4D2EE]' : 'border-transparent hover:bg-vellum'
@@ -134,24 +186,37 @@ export function renderRoomList(ctx) {
     name.className = 'font-medium flex-1 min-w-0 truncate';
     name.textContent = r.name;
 
+    li.append(dot, name);
+
+    if (multiStory) {
+      const badge = document.createElement('span');
+      badge.className =
+        'px-1 rounded bg-desk font-mono text-[10px] font-medium text-muted shrink-0';
+      badge.textContent = `${st}F`;
+      li.append(badge);
+    }
+
     const meta = document.createElement('span');
     meta.className = 'font-mono text-[11px] text-muted whitespace-nowrap';
     meta.textContent = formatArea(r.width, r.depth, u);
 
-    li.append(dot, name, meta);
+    li.append(meta);
     li.addEventListener('click', () => {
+      if (app.activeStory !== st) {
+        app.activeStory = st;
+      }
       app.selectedId = r.id;
       ctx.renderAll();
       ctx.activateInlineLabel({ selectAll: true });
     });
     li.addEventListener('mouseenter', () => {
       app.hoveredId = r.id;
-      ctx.renderCanvases();
+      ctx.renderOverlays();
     });
     li.addEventListener('mouseleave', () => {
       if (app.hoveredId === r.id) {
         app.hoveredId = null;
-        ctx.renderCanvases();
+        ctx.renderOverlays();
       }
     });
     el.roomList.appendChild(li);
@@ -276,6 +341,14 @@ export function updateToolbarState(ctx) {
   setSegActive(el.unitImperial, app.project.unitSystem === 'imperial');
   setSegActive(el.unitMetric, app.project.unitSystem === 'metric');
 
+  const secondEnabled = hasSecondStory(app.project);
+  setSegActive(el.story1Btn, app.activeStory === 1);
+  setSegActive(el.story2Btn, app.activeStory === 2);
+  el.story2Btn.textContent = secondEnabled ? '2nd' : '+ 2nd story';
+  el.planTitle.textContent = secondEnabled
+    ? `Plan view (${app.activeStory === 2 ? '2nd story' : '1st story'})`
+    : 'Plan view (Top)';
+
   setToggleActive(el.toggleSnap, app.snapEnabled);
   el.toggleSnap.setAttribute('aria-pressed', String(app.snapEnabled));
 
@@ -383,6 +456,9 @@ export function setupControls(ctx) {
   el.unitImperial.addEventListener('click', () => setUnits('imperial'));
   el.unitMetric.addEventListener('click', () => setUnits('metric'));
 
+  el.story1Btn.addEventListener('click', () => ctx.setActiveStory(1));
+  el.story2Btn.addEventListener('click', () => ctx.setActiveStory(2));
+
   el.toggleSnap.addEventListener('click', () => {
     app.snapEnabled = !app.snapEnabled;
     updateToolbarState(ctx);
@@ -426,9 +502,11 @@ export function setupControls(ctx) {
     ctx.persistNow();
     const n = listProjects().length + 1;
     app.project = createBlankProject(`Floorplan ${n}`, app.project.unitSystem);
+    app.activeStory = 1;
     app.selectedId = null;
     app.hoveredId = null;
     app.history.reset();
+    ctx.deactivateInlineLabel({ blur: true });
     el.projectNameInput.value = app.project.name;
     ctx.persistNow();
     ctx.fitToView();
@@ -453,6 +531,8 @@ export function setupControls(ctx) {
       frontDirection: app.frontDirection,
       sideDirection: app.sideDirection,
       showPerimeterDims: app.showPerimeterDims,
+      activeStory: app.activeStory,
+      story2BaseZMm: hasSecondStory(app.project) ? getStoryBaseZ(app.project, 2) : null,
     });
     downloadSvg(svg, app.project.name);
     ctx.showToast('Downloaded SVG sheet');
@@ -465,6 +545,8 @@ export function setupControls(ctx) {
         frontDirection: app.frontDirection,
         sideDirection: app.sideDirection,
         showPerimeterDims: app.showPerimeterDims,
+        activeStory: app.activeStory,
+        story2BaseZMm: hasSecondStory(app.project) ? getStoryBaseZ(app.project, 2) : null,
       });
       await downloadPng(svg, app.project.name, 2);
       ctx.showToast('Downloaded PNG sheet');
@@ -544,13 +626,30 @@ export function setupControls(ctx) {
     }
   });
 
+  // Sidebar room name input with single-step Undo parity per focus session
+  let sidebarNameUndoPushed = false;
+  let sidebarNameRoomId = null;
+  el.roomName.addEventListener('focus', () => {
+    sidebarNameUndoPushed = false;
+    sidebarNameRoomId = app.selectedId;
+  });
+  el.roomName.addEventListener('blur', () => {
+    sidebarNameUndoPushed = false;
+    sidebarNameRoomId = null;
+  });
   el.roomName.addEventListener('input', () => {
     const room = ctx.getSelectedRoom();
     if (!room) return;
+    if (!sidebarNameUndoPushed || sidebarNameRoomId !== room.id) {
+      app.history.push(app.project.rooms);
+      sidebarNameUndoPushed = true;
+      sidebarNameRoomId = room.id;
+    }
     room.name = el.roomName.value;
     ctx.scheduleSave();
     ctx.renderCanvases();
     renderRoomList(ctx);
+    updateToolbarState(ctx);
   });
 
   bindDimensionInput(
@@ -558,7 +657,8 @@ export function setupControls(ctx) {
     (mm) => {
       const room = ctx.getSelectedRoom();
       if (!room) return;
-      if (overlapsAny({ ...room, width: mm }, app.project.rooms, room.id)) {
+      const sameStoryRooms = getStoryRooms(app.project.rooms, roomStory(room));
+      if (overlapsAny({ ...room, width: mm }, sameStoryRooms, room.id)) {
         el.roomWidth.setAttribute('aria-invalid', 'true');
         ctx.showToast('Cannot overlap another room');
         return;
@@ -576,7 +676,8 @@ export function setupControls(ctx) {
     (mm) => {
       const room = ctx.getSelectedRoom();
       if (!room) return;
-      if (overlapsAny({ ...room, depth: mm }, app.project.rooms, room.id)) {
+      const sameStoryRooms = getStoryRooms(app.project.rooms, roomStory(room));
+      if (overlapsAny({ ...room, depth: mm }, sameStoryRooms, room.id)) {
         el.roomDepth.setAttribute('aria-invalid', 'true');
         ctx.showToast('Cannot overlap another room');
         return;
@@ -618,7 +719,8 @@ export function setupControls(ctx) {
   bindDimensionInput(el.roomX, (mm) => {
     const room = ctx.getSelectedRoom();
     if (!room) return;
-    if (overlapsAny({ ...room, x: mm }, app.project.rooms, room.id)) {
+    const sameStoryRooms = getStoryRooms(app.project.rooms, roomStory(room));
+    if (overlapsAny({ ...room, x: mm }, sameStoryRooms, room.id)) {
       el.roomX.setAttribute('aria-invalid', 'true');
       ctx.showToast('Cannot overlap another room');
       return;
@@ -632,7 +734,8 @@ export function setupControls(ctx) {
   bindDimensionInput(el.roomY, (mm) => {
     const room = ctx.getSelectedRoom();
     if (!room) return;
-    if (overlapsAny({ ...room, y: mm }, app.project.rooms, room.id)) {
+    const sameStoryRooms = getStoryRooms(app.project.rooms, roomStory(room));
+    if (overlapsAny({ ...room, y: mm }, sameStoryRooms, room.id)) {
       el.roomY.setAttribute('aria-invalid', 'true');
       ctx.showToast('Cannot overlap another room');
       return;

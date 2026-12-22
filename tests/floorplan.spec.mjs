@@ -469,5 +469,51 @@ test.describe('Footprint floorplan & elevation sketcher', () => {
 
     await expect(page.locator('#plan-svg .room-node')).toContainText('Guest suite');
     await expect(page.locator('#side-svg .elev-room')).toContainText('Guest suite');
+
+    // Sidebar rename pushes a single Undo snapshot (parity with inline labeling)
+    await page.locator('#room-name').fill('Library');
+    await expect(page.locator('#plan-svg .room-node')).toContainText('Library');
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(page.locator('#plan-svg .room-node')).toContainText('Guest suite');
+  });
+
+  test('supports adding a second story with 1st-floor underlay, stacked elevations, and combined square footage', async ({ page }) => {
+    // Starter plan has 4 rooms on 1st story totaling 552 sq ft (Living is 9' tall -> 2nd floor baseZ = 9' 0")
+    await page.getByRole('button', { name: '+ 2nd story' }).click();
+
+    await expect(page.locator('#story-2-btn')).toHaveText('2nd');
+    await expect(page.getByTestId('story-underlay')).toBeVisible();
+    // 2nd story Plan starts with 0 rooms on 2F, while elevations still show all 4 1F rooms
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(0);
+    await expect(page.locator('#front-svg .elev-room')).toHaveCount(4);
+
+    // Draw a 16' x 14' Primary Suite directly above the 1st-floor Living Room (snapping to 1F walls!)
+    const p1 = await worldFeetToPlanScreen(page, 0, 0);
+    const p2 = await worldFeetToPlanScreen(page, 16, 14);
+    await page.mouse.move(p1.x, p1.y);
+    await page.mouse.down();
+    await page.mouse.move(p2.x, p2.y, { steps: 8 });
+    await page.mouse.up();
+    await page.keyboard.type('Primary suite');
+    await page.keyboard.press('Enter');
+
+    // 2nd story room sits at baseZ = 9' 0" above the 9' living room, default height = 8' 0"
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(1);
+    await expect(page.locator('#front-svg .elev-room')).toHaveCount(5);
+    await expect(page.locator('#side-svg .elev-room')).toHaveCount(5);
+    await expect(page.getByTestId('input-room-basez')).toHaveValue(`9' 0"`);
+    await expect(page.getByTestId('input-room-height')).toHaveValue(`8' 0"`);
+
+    // Combined Total Area = 552 + 224 = 776 sq ft with 1F / 2F breakdown
+    await expect(page.getByTestId('metric-total-area')).toHaveText('776 sq ft');
+    await expect(page.getByTestId('metric-area-breakdown')).toContainText('1F 552 sq ft · 2F 224 sq ft');
+    // 2nd floor perimeter = 2*(16+14) = 60' 0"
+    await expect(page.getByTestId('metric-total-perimeter')).toHaveText(`60' 0"`);
+
+    // Switch back to 1st floor -> shows original 4 rooms and 116' 0" 1F perimeter
+    await page.getByRole('button', { name: '1st', exact: true }).click();
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(4);
+    await expect(page.getByTestId('metric-total-perimeter')).toHaveText(`116' 0"`);
+    await expect(page.getByTestId('metric-total-area')).toHaveText('776 sq ft');
   });
 });

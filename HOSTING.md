@@ -10,7 +10,8 @@
 | Default URL | https://floorplan-sketch-pjz.netlify.app |
 | Public URL | https://floorplan.putchapajamazon.com |
 | Netlify account | Mike Evans’s team (`evans-mike`) |
-| GitHub repo | `evans-mike/floorplan-sketch` |
+| Linked GitHub repo | `evans-mike/floorplan-sketch` (`main`, auto-deploy enabled) |
+| Built-with Netlify badge | Disabled (`built_with_badge_enabled: false`) |
 
 ## Custom domain & DNS
 
@@ -25,11 +26,11 @@ Served at `floorplan.putchapajamazon.com` as a subdomain of `putchapajamazon.com
 
 ## Deploying updates
 
-This directory is linked to the Netlify site via `.netlify/state.json` (gitignored).
+Pushing to `main` automatically triggers a Netlify build (`npm run build`, publish `.`).
+
+For manual CLI deploys (directory is linked via `.netlify/state.json`):
 
 ```bash
 npm run build
 npx netlify-cli deploy --prod --dir . --no-build
 ```
-
-To enable automatic deploys on push to `main`, connect `evans-mike/floorplan-sketch` in Netlify site settings (`Build command: npm run build`, `Publish directory: .`).

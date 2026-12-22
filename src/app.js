@@ -1,16 +1,32 @@
-// Entry point & orchestration controller for Footprint.
-import { SNAP_PRESETS, MM_PER_FOOT } from './units.js';
-import { ROOM_TINTS, generateId, computeBounds, HistoryStack } from './state.js';
+// Application entry point: shared state, orthographic camera, layered SVG rendering, persistence, and history.
+import { MM_PER_FOOT } from './units.js';
+import {
+  ROOM_TINTS,
+  generateId,
+  computeBounds,
+  HistoryStack,
+  getStoryRooms,
+  getStoryBaseZ,
+  hasSecondStory,
+  roomStory,
+} from './state.js';
 import { findNonOverlappingDuplicatePos } from './geometry.js';
 import {
-  renderPlanViewSvg,
-  renderFrontElevationSvg,
-  renderSideElevationSvg,
+  renderPlanGridLayer,
+  renderPlanRoomsLayer,
+  renderPlanOverlayLayer,
+  renderFrontGridLayer,
+  renderFrontRoomsLayer,
+  renderFrontOverlayLayer,
+  renderSideGridLayer,
+  renderSideRoomsLayer,
+  renderSideOverlayLayer,
   buildStandaloneSheetSvg,
 } from './svg-render.js';
 import { saveProject, loadInitialProject, getStorageSummary } from './storage.js';
 import { attachCanvasInteractions, attachKeyboardShortcuts } from './interactions.js';
 import {
+  populateSnapOptions,
   renderMetricsAndTitleBlock,
   renderInspector,
   renderRoomList,
@@ -19,13 +35,14 @@ import {
   setupControls,
 } from './ui.js';
 
-const MIN_ROOM_MM = 152.4; // 6"
+const MIN_ROOM_MM = 152.4; // 6" minimum room size
 
 const app = {
   project: null,
   history: new HistoryStack(60),
   selectedId: null,
   hoveredId: null,
+  activeStory: 1,
 
   tool: 'sketch',
   spacePanning: false,
@@ -37,7 +54,7 @@ const app = {
   sideMode: 'aligned',
 
   snapEnabled: true,
-  snapStepMm: 6 * 25.4,
+  snapStepMm: 6 * 25.4, // 6" default in imperial
 
   camera: {
     pxPerMm: 0.045,
@@ -52,6 +69,9 @@ const app = {
   inlineEditing: false,
   inlineDirty: false,
   inlineUndoPushed: false,
+
+  // Cache keys so static grid layers are only rebuilt when camera/viewport/unit changes
+  _gridKeys: { plan: '', front: '', side: '' },
 };
 
 const el = {
@@ -60,6 +80,8 @@ const el = {
   toolPan: document.getElementById('tool-pan'),
   unitImperial: document.getElementById('unit-imperial'),
   unitMetric: document.getElementById('unit-metric'),
+  story1Btn: document.getElementById('story-1-btn'),
+  story2Btn: document.getElementById('story-2-btn'),
   toggleSnap: document.getElementById('toggle-snap'),
   snapStepSelect: document.getElementById('snap-step-select'),
   toggleElevations: document.getElementById('toggle-elevations'),
@@ -75,6 +97,7 @@ const el = {
   sidePane: document.getElementById('side-pane'),
   frontPane: document.getElementById('front-pane'),
   titleblockPane: document.getElementById('titleblock-pane'),
+  planTitle: document.getElementById('plan-title'),
   planSvg: document.getElementById('plan-svg'),
   inlineRoomLabel: document.getElementById('inline-room-label'),
   frontSvg: document.getElementById('front-svg'),
@@ -93,6 +116,7 @@ const el = {
   tbWallDefault: document.getElementById('tb-wall-default'),
   tbStorageInfo: document.getElementById('tb-storage-info'),
   metricTotalArea: document.getElementById('metric-total-area'),
+  metricAreaBreakdown: document.getElementById('metric-area-breakdown'),
   metricTotalPerimeter: document.getElementById('metric-total-perimeter'),
   metricOverallBounds: document.getElementById('metric-overall-bounds'),
   metricRoomCount: document.getElementById('metric-room-count'),
@@ -121,14 +145,23 @@ const el = {
   toast: document.getElementById('toast'),
 };
 
-function showToast(msg) {
-  el.toast.textContent = msg;
-  el.toast.classList.remove('hidden');
-  clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => {
-    el.toast.classList.add('hidden');
-  }, 2400);
-}
+const svgLayers = {
+  plan: {
+    grid: el.planSvg.querySelector('[data-layer="grid"]'),
+    content: el.planSvg.querySelector('[data-layer="content"]'),
+    overlay: el.planSvg.querySelector('[data-layer="overlay"]'),
+  },
+  front: {
+    grid: el.frontSvg.querySelector('[data-layer="grid"]'),
+    content: el.frontSvg.querySelector('[data-layer="content"]'),
+    overlay: el.frontSvg.querySelector('[data-layer="overlay"]'),
+  },
+  side: {
+    grid: el.sideSvg.querySelector('[data-layer="grid"]'),
+    content: el.sideSvg.querySelector('[data-layer="content"]'),
+    overlay: el.sideSvg.querySelector('[data-layer="overlay"]'),
+  },
+};
 
 function getSvgSize(svgEl) {
   const rect = svgEl.getBoundingClientRect();
@@ -147,38 +180,34 @@ function getGroundXSide() {
   return 34;
 }
 
+function showToast(msg) {
+  el.toast.textContent = msg;
+  el.toast.classList.remove('hidden');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => {
+    el.toast.classList.add('hidden');
+  }, 2400);
+}
+
 function getSelectedRoom() {
   return app.project.rooms.find((r) => r.id === app.selectedId) || null;
 }
 
+function getActiveStoryRooms() {
+  return getStoryRooms(app.project.rooms, app.activeStory);
+}
+
+function getUnderlayRooms() {
+  return app.activeStory === 2 ? getStoryRooms(app.project.rooms, 1) : [];
+}
+
 function nextRoomName() {
-  return `Room ${app.project.rooms.length + 1}`;
+  const count = app.project.rooms.length + 1;
+  return app.activeStory === 2 ? `2F Room ${getStoryRooms(app.project.rooms, 2).length + 1}` : `Room ${count}`;
 }
 
 function nextRoomTint() {
   return ROOM_TINTS[app.project.rooms.length % ROOM_TINTS.length].id;
-}
-
-function populateSnapOptions() {
-  const presets = SNAP_PRESETS[app.project.unitSystem];
-  el.snapStepSelect.innerHTML = '';
-  for (const p of presets) {
-    const opt = document.createElement('option');
-    opt.value = String(p.mm);
-    opt.textContent = p.label;
-    el.snapStepSelect.appendChild(opt);
-  }
-  let best = presets[2];
-  let bestDiff = Infinity;
-  for (const p of presets) {
-    const d = Math.abs(p.mm - app.snapStepMm);
-    if (d < bestDiff) {
-      bestDiff = d;
-      best = p;
-    }
-  }
-  app.snapStepMm = best.mm;
-  el.snapStepSelect.value = String(best.mm);
 }
 
 function updateStorageDisplay() {
@@ -189,7 +218,7 @@ function updateStorageDisplay() {
 function positionInlineLabel() {
   const input = el.inlineRoomLabel;
   const room = getSelectedRoom();
-  if (!input || !room || !app.inlineEditing || app.drag) {
+  if (!input || !room || !app.inlineEditing || app.drag || roomStory(room) !== app.activeStory) {
     if (input) input.classList.add('hidden');
     return;
   }
@@ -226,7 +255,7 @@ function positionInlineLabel() {
 function activateInlineLabel({ selectAll = true } = {}) {
   const room = getSelectedRoom();
   const input = el.inlineRoomLabel;
-  if (!room || !input) return;
+  if (!room || !input || roomStory(room) !== app.activeStory) return;
   app.inlineEditing = true;
   app.inlineDirty = false;
   app.inlineUndoPushed = false;
@@ -250,13 +279,15 @@ function deactivateInlineLabel({ blur = true } = {}) {
   renderCanvases();
 }
 
-function renderCanvases() {
+/**
+ * Fast overlay-only redraw for hover, draft rectangle drawing, and snap guides.
+ * Avoids rebuilding static grid and room DOM layers on every pointermove!
+ */
+function renderOverlays() {
   const planSize = getSvgSize(el.planSvg);
-  const hideLabelRoomId =
-    app.inlineEditing && !app.drag && app.selectedId ? app.selectedId : null;
-  el.planSvg.setAttribute('viewBox', `0 0 ${planSize.width} ${planSize.height}`);
-  el.planSvg.innerHTML = renderPlanViewSvg({
-    rooms: app.project.rooms,
+  const activeRooms = getActiveStoryRooms();
+  svgLayers.plan.overlay.innerHTML = renderPlanOverlayLayer({
+    rooms: activeRooms,
     unitSystem: app.project.unitSystem,
     view: {
       panX: app.camera.panX,
@@ -267,20 +298,14 @@ function renderCanvases() {
     },
     selectedId: app.selectedId,
     hoveredId: app.hoveredId,
-    hideLabelRoomId,
     draftRect: app.draftRect,
     snapGuides: app.snapGuides,
-    showPerimeterDims: app.showPerimeterDims,
-    interactive: true,
   });
-  positionInlineLabel();
 
   if (app.showElevations) {
     const frontSize = getSvgSize(el.frontSvg);
-    el.frontSvg.setAttribute('viewBox', `0 0 ${frontSize.width} ${frontSize.height}`);
-    el.frontSvg.innerHTML = renderFrontElevationSvg({
+    svgLayers.front.overlay.innerHTML = renderFrontOverlayLayer({
       rooms: app.project.rooms,
-      unitSystem: app.project.unitSystem,
       view: {
         panX: app.camera.panX,
         pxPerMm: app.camera.pxPerMm,
@@ -288,18 +313,14 @@ function renderCanvases() {
         height: frontSize.height,
       },
       groundY: getGroundYFront(),
-      direction: app.frontDirection,
       selectedId: app.selectedId,
       hoveredId: app.hoveredId,
       snapGuides: app.snapGuides,
-      interactive: true,
     });
 
     const sideSize = getSvgSize(el.sideSvg);
-    el.sideSvg.setAttribute('viewBox', `0 0 ${sideSize.width} ${sideSize.height}`);
-    el.sideSvg.innerHTML = renderSideElevationSvg({
+    svgLayers.side.overlay.innerHTML = renderSideOverlayLayer({
       rooms: app.project.rooms,
-      unitSystem: app.project.unitSystem,
       view: {
         panY: app.camera.panY,
         pxPerMm: app.camera.pxPerMm,
@@ -307,17 +328,144 @@ function renderCanvases() {
         height: sideSize.height,
       },
       groundOffset: getGroundXSide(),
-      direction: app.sideDirection,
       mode: app.sideMode,
       selectedId: app.selectedId,
       hoveredId: app.hoveredId,
       snapGuides: app.snapGuides,
+    });
+  }
+}
+
+function renderCanvases() {
+  const planSize = getSvgSize(el.planSvg);
+  const activeRooms = getActiveStoryRooms();
+  const underlayRooms = getUnderlayRooms();
+  const story2BaseZMm = hasSecondStory(app.project) ? getStoryBaseZ(app.project, 2) : null;
+  const hideLabelRoomId =
+    app.inlineEditing && !app.drag && app.selectedId ? app.selectedId : null;
+
+  el.planSvg.setAttribute('viewBox', `0 0 ${planSize.width} ${planSize.height}`);
+  const planView = {
+    panX: app.camera.panX,
+    panY: app.camera.panY,
+    pxPerMm: app.camera.pxPerMm,
+    width: planSize.width,
+    height: planSize.height,
+  };
+
+  const planGridKey = `${planView.panX.toFixed(1)}|${planView.panY.toFixed(1)}|${planView.pxPerMm.toFixed(5)}|${planSize.width}|${planSize.height}|${app.project.unitSystem}`;
+  if (app._gridKeys.plan !== planGridKey) {
+    svgLayers.plan.grid.innerHTML = renderPlanGridLayer({
+      unitSystem: app.project.unitSystem,
+      view: planView,
+    });
+    app._gridKeys.plan = planGridKey;
+  }
+
+  svgLayers.plan.content.innerHTML = renderPlanRoomsLayer({
+    rooms: activeRooms,
+    underlayRooms,
+    unitSystem: app.project.unitSystem,
+    view: planView,
+    selectedId: app.selectedId,
+    hideLabelRoomId,
+    showPerimeterDims: app.showPerimeterDims,
+    interactive: true,
+  });
+
+  if (app.showElevations) {
+    const frontSize = getSvgSize(el.frontSvg);
+    const groundY = getGroundYFront();
+    const frontView = {
+      panX: app.camera.panX,
+      pxPerMm: app.camera.pxPerMm,
+      width: frontSize.width,
+      height: frontSize.height,
+    };
+    el.frontSvg.setAttribute('viewBox', `0 0 ${frontSize.width} ${frontSize.height}`);
+
+    const frontGridKey = `${frontView.panX.toFixed(1)}|${frontView.pxPerMm.toFixed(5)}|${frontSize.width}|${frontSize.height}|${groundY}|${app.project.unitSystem}|${story2BaseZMm || 0}`;
+    if (app._gridKeys.front !== frontGridKey) {
+      svgLayers.front.grid.innerHTML = renderFrontGridLayer({
+        unitSystem: app.project.unitSystem,
+        view: frontView,
+        groundY,
+        story2BaseZMm,
+      });
+      app._gridKeys.front = frontGridKey;
+    }
+
+    svgLayers.front.content.innerHTML = renderFrontRoomsLayer({
+      rooms: app.project.rooms,
+      unitSystem: app.project.unitSystem,
+      view: frontView,
+      groundY,
+      direction: app.frontDirection,
+      selectedId: app.selectedId,
+      interactive: true,
+    });
+
+    const sideSize = getSvgSize(el.sideSvg);
+    const groundX = getGroundXSide();
+    const sideView = {
+      panY: app.camera.panY,
+      pxPerMm: app.camera.pxPerMm,
+      width: sideSize.width,
+      height: sideSize.height,
+    };
+    el.sideSvg.setAttribute('viewBox', `0 0 ${sideSize.width} ${sideSize.height}`);
+
+    const sideGridKey = `${sideView.panY.toFixed(1)}|${sideView.pxPerMm.toFixed(5)}|${sideSize.width}|${sideSize.height}|${app.project.unitSystem}|${app.sideMode}|${app.sideDirection}|${story2BaseZMm || 0}`;
+    if (app._gridKeys.side !== sideGridKey) {
+      svgLayers.side.grid.innerHTML = renderSideGridLayer({
+        unitSystem: app.project.unitSystem,
+        view: sideView,
+        groundOffset: groundX,
+        direction: app.sideDirection,
+        mode: app.sideMode,
+        story2BaseZMm,
+      });
+      app._gridKeys.side = sideGridKey;
+    }
+
+    svgLayers.side.content.innerHTML = renderSideRoomsLayer({
+      rooms: app.project.rooms,
+      unitSystem: app.project.unitSystem,
+      view: sideView,
+      groundOffset: groundX,
+      direction: app.sideDirection,
+      mode: app.sideMode,
+      selectedId: app.selectedId,
       interactive: true,
     });
   }
 
+  renderOverlays();
+  positionInlineLabel();
+
   const zoomPct = Math.round((app.camera.pxPerMm / 0.045) * 100);
   el.zoomReadout.textContent = `${zoomPct}%`;
+}
+
+function setActiveStory(story) {
+  const target = story === 2 ? 2 : 1;
+  if (target === 2 && !hasSecondStory(app.project)) {
+    app.project.stories = [1, 2];
+    app.project.story2BaseZMm = getStoryBaseZ(app.project, 2);
+    showToast('Added 2nd story — 1st floor shown as dashed underlay');
+    scheduleSave();
+  }
+  if (app.activeStory !== target) {
+    app.activeStory = target;
+    const sel = getSelectedRoom();
+    if (sel && roomStory(sel) !== target) {
+      app.selectedId = null;
+      deactivateInlineLabel({ blur: true });
+    }
+    fitToView();
+  } else {
+    renderAll();
+  }
 }
 
 function fitToView() {
@@ -336,7 +484,10 @@ function fitToView() {
   if (app.showElevations) {
     const frontSize = getSvgSize(el.frontSvg);
     const sideSize = getSvgSize(el.sideSvg);
-    const maxZ = Math.max(bounds.maxZ, 9 * MM_PER_FOOT);
+    const minElevationZ = hasSecondStory(app.project)
+      ? getStoryBaseZ(app.project, 2) + (app.project.defaultWallHeightMm || 8 * MM_PER_FOOT)
+      : 9 * MM_PER_FOOT;
+    const maxZ = Math.max(bounds.maxZ, minElevationZ);
     const maxElevScale = Math.min(
       Math.max(40, frontSize.height - 62) / maxZ,
       Math.max(40, sideSize.width - 62) / maxZ
@@ -355,11 +506,14 @@ function fitToView() {
 
 function persistNow() {
   clearTimeout(app.saveTimer);
+  const story2BaseZMm = hasSecondStory(app.project) ? getStoryBaseZ(app.project, 2) : null;
   const svgMarkup = buildStandaloneSheetSvg(app.project, {
     showElevations: app.showElevations,
     frontDirection: app.frontDirection,
     sideDirection: app.sideDirection,
     showPerimeterDims: app.showPerimeterDims,
+    activeStory: app.activeStory,
+    story2BaseZMm,
   });
   const res = saveProject(app.project, svgMarkup);
   if (!res.ok) {
@@ -389,6 +543,7 @@ function doUndo() {
   app.project.rooms = prev;
   if (!app.project.rooms.some((r) => r.id === app.selectedId)) {
     app.selectedId = null;
+    deactivateInlineLabel({ blur: true });
   }
   scheduleSave();
   renderAll();
@@ -400,6 +555,7 @@ function doRedo() {
   app.project.rooms = next;
   if (!app.project.rooms.some((r) => r.id === app.selectedId)) {
     app.selectedId = null;
+    deactivateInlineLabel({ blur: true });
   }
   scheduleSave();
   renderAll();
@@ -409,7 +565,8 @@ function duplicateSelectedRoom() {
   const room = getSelectedRoom();
   if (!room) return;
   app.history.push(app.project.rooms);
-  const pos = findNonOverlappingDuplicatePos(room, app.project.rooms);
+  const sameStory = getStoryRooms(app.project.rooms, roomStory(room));
+  const pos = findNonOverlappingDuplicatePos(room, sameStory);
   const copy = {
     ...structuredClone(room),
     id: generateId('room'),
@@ -452,14 +609,17 @@ const ctx = {
   getGroundYFront,
   getGroundXSide,
   getSelectedRoom,
+  getActiveStoryRooms,
   nextRoomName,
   nextRoomTint,
-  populateSnapOptions,
+  populateSnapOptions: () => populateSnapOptions(ctx),
   updateStorageDisplay,
   renderCanvases,
+  renderOverlays,
   positionInlineLabel,
   activateInlineLabel,
   deactivateInlineLabel,
+  setActiveStory,
   renderMetricsAndTitleBlock: () => renderMetricsAndTitleBlock(ctx),
   updateToolbarState: () => updateToolbarState(ctx),
   fitToView,
@@ -481,8 +641,9 @@ window.__footprintApp = app;
 
 function init() {
   app.project = loadInitialProject();
+  app.activeStory = 1;
   el.projectNameInput.value = app.project.name;
-  populateSnapOptions();
+  populateSnapOptions(ctx);
   setupControls(ctx);
   attachCanvasInteractions(ctx);
   attachKeyboardShortcuts(ctx);

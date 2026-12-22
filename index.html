@@ -55,6 +55,12 @@
         <button id="unit-metric" class="inline-flex items-center px-2.5 py-1 rounded font-medium cursor-pointer whitespace-nowrap bg-transparent text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-blueprint" data-unit="metric" title="Meters and centimeters">Metric</button>
       </div>
 
+      <!-- Story switcher (1st floor / + 2nd story) -->
+      <div class="flex items-center gap-0.5 p-0.5 rounded-md bg-desk" role="group" aria-label="Building story">
+        <button id="story-1-btn" class="inline-flex items-center px-2.5 py-1 rounded font-medium cursor-pointer whitespace-nowrap bg-white text-ink shadow-xs focus-visible:outline-2 focus-visible:outline-blueprint" data-story="1" title="Switch to 1st story (1)">1st</button>
+        <button id="story-2-btn" class="inline-flex items-center px-2.5 py-1 rounded font-medium cursor-pointer whitespace-nowrap bg-transparent text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-blueprint" data-story="2" title="Add or switch to 2nd story (2)">+ 2nd story</button>
+      </div>
+
       <!-- Snap step -->
       <div class="flex items-center gap-1">
         <button id="toggle-snap" class="inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded border font-medium cursor-pointer whitespace-nowrap bg-blueprint-soft border-blueprint text-blueprint focus-visible:outline-2 focus-visible:outline-blueprint" title="Toggle grid and edge snapping (S)" aria-pressed="true">
@@ -102,11 +108,15 @@
         <!-- Top-Left: Plan View -->
         <section class="flex flex-col bg-vellum border-[1.5px] border-ink rounded-[2px] min-w-0 min-h-0 overflow-hidden relative" aria-label="Plan view">
           <div class="flex items-center gap-2 px-2.5 py-1 bg-white/95 border-b border-line shrink-0 min-h-[29px]">
-            <span class="font-semibold text-xs text-ink whitespace-nowrap">Plan view (Top)</span>
+            <span id="plan-title" class="font-semibold text-xs text-ink whitespace-nowrap">Plan view (Top)</span>
             <span id="plan-hint" class="text-[11.5px] text-muted whitespace-nowrap overflow-hidden text-ellipsis max-lg:hidden">Drag empty space to draw · drag room to move · right-click to pan · Alt bypasses snap</span>
             <span id="zoom-readout" class="ml-auto font-mono text-[11px] text-muted tabular-nums" aria-label="Zoom level">100%</span>
           </div>
-          <svg id="plan-svg" class="flex-1 w-full h-full block select-none touch-none cursor-crosshair" data-testid="plan-svg"></svg>
+          <svg id="plan-svg" class="flex-1 w-full h-full block select-none touch-none cursor-crosshair" data-testid="plan-svg">
+            <g data-layer="grid" pointer-events="none"></g>
+            <g data-layer="content"></g>
+            <g data-layer="overlay" pointer-events="none"></g>
+          </svg>
           <input
             id="inline-room-label"
             data-testid="inline-room-label"
@@ -126,7 +136,11 @@
               <button id="btn-side-mode" class="px-1.5 py-0.5 rounded-[3px] border border-line bg-white text-ink text-[11px] font-medium cursor-pointer hover:bg-vellum hover:border-slate-300" title="Toggle between Plan-aligned projection and Upright view">Aligned</button>
             </div>
           </div>
-          <svg id="side-svg" class="flex-1 w-full h-full block select-none touch-none" data-testid="side-svg"></svg>
+          <svg id="side-svg" class="flex-1 w-full h-full block select-none touch-none" data-testid="side-svg">
+            <g data-layer="grid" pointer-events="none"></g>
+            <g data-layer="content"></g>
+            <g data-layer="overlay" pointer-events="none"></g>
+          </svg>
         </section>
 
         <!-- Bottom-Left: Front Elevation (aligned 1:1 with Plan X) -->
@@ -138,7 +152,11 @@
               <button id="btn-front-dir" class="px-1.5 py-0.5 rounded-[3px] border border-line bg-white text-ink text-[11px] font-medium cursor-pointer hover:bg-vellum hover:border-slate-300" title="Flip between South and North elevation">S / N</button>
             </div>
           </div>
-          <svg id="front-svg" class="flex-1 w-full h-full block select-none touch-none" data-testid="front-svg"></svg>
+          <svg id="front-svg" class="flex-1 w-full h-full block select-none touch-none" data-testid="front-svg">
+            <g data-layer="grid" pointer-events="none"></g>
+            <g data-layer="content"></g>
+            <g data-layer="overlay" pointer-events="none"></g>
+          </svg>
         </section>
 
         <!-- Bottom-Right: Live Architectural Title Block & Calculated Metrics -->
@@ -151,6 +169,7 @@
             <div class="flex flex-col justify-center px-2.5 py-2 border-r border-b border-line">
               <span class="text-[11px] text-muted">Total area</span>
               <strong id="metric-total-area" class="font-mono text-sm font-semibold text-ink tabular-nums mt-0.5" data-testid="metric-total-area">0 sq ft</strong>
+              <span id="metric-area-breakdown" class="font-mono text-[10px] text-muted tabular-nums hidden" data-testid="metric-area-breakdown"></span>
             </div>
             <div class="flex flex-col justify-center px-2.5 py-2 border-b border-line">
               <span class="text-[11px] text-muted">Exterior perimeter</span>
