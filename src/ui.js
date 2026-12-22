@@ -1,0 +1,588 @@
+// DOM UI rendering and control bindings (toolbar, inspector, room list, saved plans, metrics).
+import {
+  DEFAULT_WALL_HEIGHT_MM,
+  MM_PER_FOOT,
+  MM_PER_METER,
+  formatLength,
+  formatArea,
+  parseLength,
+} from './units.js';
+import { ROOM_TINTS, generateId, createBlankProject, getTint } from './state.js';
+import { computePlanMetrics, roomPerimeterMm, overlapsAny } from './geometry.js';
+import { buildStandaloneSheetSvg } from './svg-render.js';
+import { listProjects, loadProject, loadProjectSvg, deleteProject } from './storage.js';
+import { downloadPng, downloadSvg } from './export.js';
+
+export function renderMetricsAndTitleBlock(ctx) {
+  const { app, el } = ctx;
+  const rooms = app.project.rooms;
+  const u = app.project.unitSystem;
+  const effectiveRooms =
+    app.draftRect && app.draftRect.width >= 20 && app.draftRect.depth >= 20
+      ? [...rooms, app.draftRect]
+      : rooms;
+  const metrics = computePlanMetrics(effectiveRooms);
+
+  const areaText =
+    u === 'metric'
+      ? `${(metrics.netAreaMm2 / (MM_PER_METER * MM_PER_METER)).toFixed(1)} m²`
+      : `${
+          metrics.netAreaMm2 / (MM_PER_FOOT * MM_PER_FOOT) >= 100
+            ? Math.round(metrics.netAreaMm2 / (MM_PER_FOOT * MM_PER_FOOT))
+            : Number((metrics.netAreaMm2 / (MM_PER_FOOT * MM_PER_FOOT)).toFixed(1))
+        } sq ft`;
+
+  el.metricTotalArea.textContent = areaText;
+  el.metricTotalPerimeter.textContent = formatLength(metrics.totalPerimeterMm, u);
+  el.metricOverallBounds.textContent =
+    effectiveRooms.length > 0
+      ? `${formatLength(metrics.boundingWidthMm, u, { compact: true })} × ${formatLength(
+          metrics.boundingDepthMm,
+          u,
+          { compact: true }
+        )}`
+      : '—';
+  el.metricRoomCount.textContent = String(effectiveRooms.length);
+
+  const defaultWallMm = app.project.defaultWallHeightMm || DEFAULT_WALL_HEIGHT_MM;
+  el.tbProjectName.textContent = app.project.name || 'Untitled plan';
+  el.tbWallDefault.textContent = `Default wall ${formatLength(defaultWallMm, u, { compact: true })}`;
+  if (el.frontHint) {
+    el.frontHint.textContent = `Drag top edge to change wall height (default ${formatLength(defaultWallMm, u)})`;
+  }
+}
+
+export function renderInspector(ctx) {
+  const { app, el } = ctx;
+  const room = ctx.getSelectedRoom();
+  const u = app.project.unitSystem;
+
+  if (!room) {
+    el.roomActions.classList.add('hidden');
+    el.roomForm.classList.add('hidden');
+    el.noSelectionState.classList.remove('hidden');
+    if (document.activeElement !== el.defaultWallInput) {
+      el.defaultWallInput.value = formatLength(
+        app.project.defaultWallHeightMm || DEFAULT_WALL_HEIGHT_MM,
+        u
+      );
+    }
+    return;
+  }
+
+  el.roomActions.classList.remove('hidden');
+  el.roomForm.classList.remove('hidden');
+  el.noSelectionState.classList.add('hidden');
+
+  const setIfNotFocused = (input, val) => {
+    if (document.activeElement !== input) {
+      input.value = val;
+      input.removeAttribute('aria-invalid');
+    }
+  };
+
+  setIfNotFocused(el.roomName, room.name);
+  setIfNotFocused(el.roomWidth, formatLength(room.width, u));
+  setIfNotFocused(el.roomDepth, formatLength(room.depth, u));
+  setIfNotFocused(el.roomHeight, formatLength(room.height, u));
+  setIfNotFocused(el.roomBaseZ, formatLength(room.baseZ || 0, u));
+  setIfNotFocused(el.roomX, formatLength(room.x, u));
+  setIfNotFocused(el.roomY, formatLength(room.y, u));
+
+  el.roomCalcArea.textContent = formatArea(room.width, room.depth, u);
+  el.roomCalcPerim.textContent = formatLength(roomPerimeterMm(room), u);
+
+  for (const btn of el.tintSwatches.querySelectorAll('[data-tint]')) {
+    const active = btn.dataset.tint === room.tint;
+    btn.classList.toggle('ring-2', active);
+    btn.classList.toggle('ring-ink', active);
+    btn.classList.toggle('ring-offset-1', active);
+    btn.setAttribute('aria-checked', String(active));
+  }
+}
+
+export function renderRoomList(ctx) {
+  const { app, el } = ctx;
+  const rooms = app.project.rooms;
+  const u = app.project.unitSystem;
+  el.roomListSummary.textContent = String(rooms.length);
+  el.roomList.innerHTML = '';
+
+  if (rooms.length === 0) {
+    const li = document.createElement('li');
+    li.className = 'font-mono text-[11.5px] text-muted py-1 px-0.5';
+    li.textContent = 'No rooms yet — drag on the plan to draw.';
+    el.roomList.appendChild(li);
+    return;
+  }
+
+  for (const r of rooms) {
+    const tint = getTint(r.tint);
+    const isSel = r.id === app.selectedId;
+    const li = document.createElement('li');
+    li.className = `flex items-center gap-2 px-2 py-1.5 rounded border cursor-pointer ${
+      isSel ? 'bg-blueprint-soft border-[#B4D2EE]' : 'border-transparent hover:bg-vellum'
+    }`;
+    li.dataset.roomId = r.id;
+
+    const dot = document.createElement('span');
+    dot.className = 'w-2.5 h-2.5 rounded-[2px] border shrink-0';
+    dot.style.background = tint.fill;
+    dot.style.borderColor = tint.stroke;
+
+    const name = document.createElement('span');
+    name.className = 'font-medium flex-1 min-w-0 truncate';
+    name.textContent = r.name;
+
+    const meta = document.createElement('span');
+    meta.className = 'font-mono text-[11px] text-muted whitespace-nowrap';
+    meta.textContent = formatArea(r.width, r.depth, u);
+
+    li.append(dot, name, meta);
+    li.addEventListener('click', () => {
+      app.selectedId = r.id;
+      ctx.renderAll();
+    });
+    li.addEventListener('mouseenter', () => {
+      app.hoveredId = r.id;
+      ctx.renderCanvases();
+    });
+    li.addEventListener('mouseleave', () => {
+      if (app.hoveredId === r.id) {
+        app.hoveredId = null;
+        ctx.renderCanvases();
+      }
+    });
+    el.roomList.appendChild(li);
+  }
+}
+
+export function renderSavedPlansList(ctx) {
+  const { app, el } = ctx;
+  const items = listProjects();
+  el.savedList.innerHTML = '';
+
+  for (const item of items) {
+    const isActive = item.id === app.project.id;
+    const svgThumb = loadProjectSvg(item.id);
+    const li = document.createElement('li');
+    li.className = `flex items-center gap-2 p-1.5 rounded border cursor-pointer ${
+      isActive ? 'border-blueprint bg-blueprint-soft' : 'border-line bg-vellum hover:border-slate-400'
+    }`;
+    li.dataset.projectId = item.id;
+
+    const thumbWrap = document.createElement('div');
+    thumbWrap.className =
+      'w-11 h-8.5 border border-line bg-white rounded-[2px] overflow-hidden shrink-0 flex items-center justify-center';
+    thumbWrap.setAttribute('aria-hidden', 'true');
+    if (svgThumb) {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.className = 'w-full h-full object-contain block';
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgThumb)}`;
+      thumbWrap.appendChild(img);
+    }
+
+    const meta = document.createElement('div');
+    meta.className = 'flex-1 min-w-0';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'block font-medium text-xs truncate';
+    nameEl.textContent = item.name || 'Untitled plan';
+    const subEl = document.createElement('span');
+    subEl.className = 'block font-mono text-[10.5px] text-muted';
+    subEl.textContent = `${item.roomCount} room${item.roomCount === 1 ? '' : 's'} · ${
+      item.unitSystem === 'metric' ? 'm' : 'ft'
+    }`;
+    meta.append(nameEl, subEl);
+
+    li.append(thumbWrap, meta);
+
+    let delBtn = null;
+    if (items.length > 1) {
+      delBtn = document.createElement('button');
+      delBtn.className =
+        'border-0 bg-transparent text-muted hover:text-coral hover:bg-coral/10 cursor-pointer px-1.5 py-0.5 rounded-[3px] text-sm leading-none';
+      delBtn.dataset.role = 'del';
+      delBtn.title = 'Delete saved plan';
+      delBtn.setAttribute('aria-label', 'Delete saved plan');
+      delBtn.textContent = '×';
+      li.appendChild(delBtn);
+    }
+
+    li.addEventListener('click', (e) => {
+      if (e.target.closest('[data-role="del"]')) return;
+      if (item.id === app.project.id) return;
+      const loaded = loadProject(item.id);
+      if (loaded) {
+        app.project = loaded;
+        app.selectedId = null;
+        app.hoveredId = null;
+        app.history.reset();
+        el.projectNameInput.value = app.project.name;
+        ctx.populateSnapOptions();
+        ctx.fitToView();
+        renderSavedPlansList(ctx);
+        ctx.showToast(`Loaded "${app.project.name}"`);
+      }
+    });
+
+    if (delBtn) {
+      delBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const remaining = deleteProject(item.id);
+        if (item.id === app.project.id && remaining.length > 0) {
+          app.project = loadProject(remaining[0].id);
+          app.selectedId = null;
+          app.history.reset();
+          el.projectNameInput.value = app.project.name;
+          ctx.fitToView();
+        }
+        renderSavedPlansList(ctx);
+        ctx.updateStorageDisplay();
+        ctx.showToast('Deleted plan');
+      });
+    }
+    el.savedList.appendChild(li);
+  }
+}
+
+function setSegActive(btn, active) {
+  btn.classList.toggle('bg-white', active);
+  btn.classList.toggle('text-ink', active);
+  btn.classList.toggle('shadow-xs', active);
+  btn.classList.toggle('bg-transparent', !active);
+  btn.classList.toggle('text-muted', !active);
+}
+
+function setToggleActive(btn, active) {
+  btn.classList.toggle('bg-blueprint-soft', active);
+  btn.classList.toggle('border-blueprint', active);
+  btn.classList.toggle('text-blueprint', active);
+  btn.classList.toggle('bg-white', !active);
+  btn.classList.toggle('border-line', !active);
+  btn.classList.toggle('text-ink', !active);
+}
+
+export function updateToolbarState(ctx) {
+  const { app, el } = ctx;
+  setSegActive(el.toolSketch, app.tool === 'sketch');
+  setSegActive(el.toolPan, app.tool === 'pan');
+
+  const isPanMode = app.tool === 'pan' || app.spacePanning;
+  el.planSvg.classList.toggle('cursor-grab', isPanMode);
+  el.planSvg.classList.toggle('cursor-crosshair', !isPanMode);
+
+  setSegActive(el.unitImperial, app.project.unitSystem === 'imperial');
+  setSegActive(el.unitMetric, app.project.unitSystem === 'metric');
+
+  setToggleActive(el.toggleSnap, app.snapEnabled);
+  el.toggleSnap.setAttribute('aria-pressed', String(app.snapEnabled));
+
+  setToggleActive(el.toggleElevations, app.showElevations);
+  el.toggleElevations.setAttribute('aria-pressed', String(app.showElevations));
+
+  el.sidePane.classList.toggle('hidden', !app.showElevations);
+  el.frontPane.classList.toggle('hidden', !app.showElevations);
+  el.titleblockPane.classList.toggle('hidden', !app.showElevations);
+  el.sheetGrid.classList.toggle('grid-cols-1!', !app.showElevations);
+  el.sheetGrid.classList.toggle('grid-rows-1!', !app.showElevations);
+
+  setToggleActive(el.togglePerimeter, app.showPerimeterDims);
+  el.togglePerimeter.setAttribute('aria-pressed', String(app.showPerimeterDims));
+
+  el.frontTitle.textContent =
+    app.frontDirection === 'south' ? 'South elevation' : 'North elevation';
+  el.sideTitle.textContent =
+    app.sideDirection === 'east' ? 'East elevation' : 'West elevation';
+  el.btnSideMode.textContent = app.sideMode === 'aligned' ? 'Aligned' : 'Upright';
+
+  el.btnUndo.disabled = !app.history.canUndo;
+  el.btnRedo.disabled = !app.history.canRedo;
+}
+
+export function setupControls(ctx) {
+  const { app, el, MIN_ROOM_MM } = ctx;
+
+  function bindDimensionInput(inputEl, onCommit, { minMm = -Infinity } = {}) {
+    let skipNextChange = false;
+    const commit = () => {
+      const parsed = parseLength(inputEl.value, app.project.unitSystem);
+      if (parsed === null || parsed < minMm) {
+        inputEl.setAttribute('aria-invalid', 'true');
+        return;
+      }
+      inputEl.removeAttribute('aria-invalid');
+      onCommit(parsed);
+    };
+    inputEl.addEventListener('change', () => {
+      if (skipNextChange) {
+        skipNextChange = false;
+        return;
+      }
+      commit();
+    });
+    inputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        skipNextChange = true;
+        commit();
+        inputEl.blur();
+        setTimeout(() => {
+          skipNextChange = false;
+        }, 0);
+      }
+    });
+  }
+
+  // Tint swatches
+  el.tintSwatches.innerHTML = '';
+  for (const t of ROOM_TINTS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'w-6 h-6 rounded-full border-0 cursor-pointer p-0';
+    btn.dataset.tint = t.id;
+    btn.title = t.label;
+    btn.setAttribute('role', 'radio');
+    btn.setAttribute('aria-label', t.label);
+    btn.style.background = t.fill;
+    btn.style.boxShadow = `inset 0 0 0 1px ${t.stroke}`;
+    btn.addEventListener('click', () => {
+      const room = ctx.getSelectedRoom();
+      if (!room) return;
+      app.history.push(app.project.rooms);
+      room.tint = t.id;
+      ctx.scheduleSave();
+      ctx.renderAll();
+    });
+    el.tintSwatches.appendChild(btn);
+  }
+
+  el.projectNameInput.addEventListener('input', () => {
+    app.project.name = el.projectNameInput.value.trim() || 'Untitled plan';
+    el.tbProjectName.textContent = app.project.name;
+    ctx.scheduleSave();
+  });
+
+  el.toolSketch.addEventListener('click', () => {
+    app.tool = 'sketch';
+    updateToolbarState(ctx);
+  });
+  el.toolPan.addEventListener('click', () => {
+    app.tool = 'pan';
+    updateToolbarState(ctx);
+  });
+
+  const setUnits = (nextUnit) => {
+    if (app.project.unitSystem === nextUnit) return;
+    app.project.unitSystem = nextUnit;
+    ctx.populateSnapOptions();
+    ctx.scheduleSave();
+    ctx.renderAll();
+  };
+  el.unitImperial.addEventListener('click', () => setUnits('imperial'));
+  el.unitMetric.addEventListener('click', () => setUnits('metric'));
+
+  el.toggleSnap.addEventListener('click', () => {
+    app.snapEnabled = !app.snapEnabled;
+    updateToolbarState(ctx);
+  });
+  el.snapStepSelect.addEventListener('change', () => {
+    app.snapStepMm = parseFloat(el.snapStepSelect.value) || app.snapStepMm;
+  });
+
+  el.toggleElevations.addEventListener('click', () => {
+    app.showElevations = !app.showElevations;
+    updateToolbarState(ctx);
+    requestAnimationFrame(() => ctx.fitToView());
+  });
+  el.togglePerimeter.addEventListener('click', () => {
+    app.showPerimeterDims = !app.showPerimeterDims;
+    updateToolbarState(ctx);
+    ctx.renderCanvases();
+  });
+  el.btnFit.addEventListener('click', () => ctx.fitToView());
+
+  el.btnFrontDir.addEventListener('click', () => {
+    app.frontDirection = app.frontDirection === 'south' ? 'north' : 'south';
+    updateToolbarState(ctx);
+    ctx.renderCanvases();
+  });
+  el.btnSideDir.addEventListener('click', () => {
+    app.sideDirection = app.sideDirection === 'east' ? 'west' : 'east';
+    updateToolbarState(ctx);
+    ctx.renderCanvases();
+  });
+  el.btnSideMode.addEventListener('click', () => {
+    app.sideMode = app.sideMode === 'aligned' ? 'upright' : 'aligned';
+    updateToolbarState(ctx);
+    ctx.renderCanvases();
+  });
+
+  el.btnUndo.addEventListener('click', ctx.doUndo);
+  el.btnRedo.addEventListener('click', ctx.doRedo);
+
+  el.btnNewBlank.addEventListener('click', () => {
+    ctx.persistNow();
+    const n = listProjects().length + 1;
+    app.project = createBlankProject(`Floorplan ${n}`, app.project.unitSystem);
+    app.selectedId = null;
+    app.hoveredId = null;
+    app.history.reset();
+    el.projectNameInput.value = app.project.name;
+    ctx.persistNow();
+    ctx.fitToView();
+    ctx.showToast('Started blank floorplan');
+  });
+
+  el.btnSaveCopy.addEventListener('click', () => {
+    ctx.persistNow();
+    const copy = structuredClone(app.project);
+    copy.id = generateId('plan');
+    copy.name = `${app.project.name} (copy)`;
+    app.project = copy;
+    el.projectNameInput.value = app.project.name;
+    ctx.persistNow();
+    ctx.renderAll();
+    ctx.showToast(`Saved "${app.project.name}"`);
+  });
+
+  el.btnDownloadSvg.addEventListener('click', () => {
+    const svg = buildStandaloneSheetSvg(app.project, {
+      showElevations: app.showElevations,
+      frontDirection: app.frontDirection,
+      sideDirection: app.sideDirection,
+      showPerimeterDims: app.showPerimeterDims,
+    });
+    downloadSvg(svg, app.project.name);
+    ctx.showToast('Downloaded SVG sheet');
+  });
+
+  el.btnDownloadPng.addEventListener('click', async () => {
+    try {
+      const svg = buildStandaloneSheetSvg(app.project, {
+        showElevations: app.showElevations,
+        frontDirection: app.frontDirection,
+        sideDirection: app.sideDirection,
+        showPerimeterDims: app.showPerimeterDims,
+      });
+      await downloadPng(svg, app.project.name, 2);
+      ctx.showToast('Downloaded PNG sheet');
+    } catch (err) {
+      ctx.showToast('PNG export failed');
+      console.error(err);
+    }
+  });
+
+  el.roomName.addEventListener('input', () => {
+    const room = ctx.getSelectedRoom();
+    if (!room) return;
+    room.name = el.roomName.value;
+    ctx.scheduleSave();
+    ctx.renderCanvases();
+    renderRoomList(ctx);
+  });
+
+  bindDimensionInput(
+    el.roomWidth,
+    (mm) => {
+      const room = ctx.getSelectedRoom();
+      if (!room) return;
+      if (overlapsAny({ ...room, width: mm }, app.project.rooms, room.id)) {
+        el.roomWidth.setAttribute('aria-invalid', 'true');
+        ctx.showToast('Cannot overlap another room');
+        return;
+      }
+      app.history.push(app.project.rooms);
+      room.width = mm;
+      ctx.scheduleSave();
+      ctx.renderAll();
+    },
+    { minMm: MIN_ROOM_MM }
+  );
+
+  bindDimensionInput(
+    el.roomDepth,
+    (mm) => {
+      const room = ctx.getSelectedRoom();
+      if (!room) return;
+      if (overlapsAny({ ...room, depth: mm }, app.project.rooms, room.id)) {
+        el.roomDepth.setAttribute('aria-invalid', 'true');
+        ctx.showToast('Cannot overlap another room');
+        return;
+      }
+      app.history.push(app.project.rooms);
+      room.depth = mm;
+      ctx.scheduleSave();
+      ctx.renderAll();
+    },
+    { minMm: MIN_ROOM_MM }
+  );
+
+  bindDimensionInput(
+    el.roomHeight,
+    (mm) => {
+      const room = ctx.getSelectedRoom();
+      if (!room) return;
+      app.history.push(app.project.rooms);
+      room.height = mm;
+      ctx.scheduleSave();
+      ctx.renderAll();
+    },
+    { minMm: MIN_ROOM_MM }
+  );
+
+  bindDimensionInput(
+    el.roomBaseZ,
+    (mm) => {
+      const room = ctx.getSelectedRoom();
+      if (!room) return;
+      app.history.push(app.project.rooms);
+      room.baseZ = mm;
+      ctx.scheduleSave();
+      ctx.renderAll();
+    },
+    { minMm: 0 }
+  );
+
+  bindDimensionInput(el.roomX, (mm) => {
+    const room = ctx.getSelectedRoom();
+    if (!room) return;
+    if (overlapsAny({ ...room, x: mm }, app.project.rooms, room.id)) {
+      el.roomX.setAttribute('aria-invalid', 'true');
+      ctx.showToast('Cannot overlap another room');
+      return;
+    }
+    app.history.push(app.project.rooms);
+    room.x = mm;
+    ctx.scheduleSave();
+    ctx.renderAll();
+  });
+
+  bindDimensionInput(el.roomY, (mm) => {
+    const room = ctx.getSelectedRoom();
+    if (!room) return;
+    if (overlapsAny({ ...room, y: mm }, app.project.rooms, room.id)) {
+      el.roomY.setAttribute('aria-invalid', 'true');
+      ctx.showToast('Cannot overlap another room');
+      return;
+    }
+    app.history.push(app.project.rooms);
+    room.y = mm;
+    ctx.scheduleSave();
+    ctx.renderAll();
+  });
+
+  bindDimensionInput(
+    el.defaultWallInput,
+    (mm) => {
+      app.project.defaultWallHeightMm = mm;
+      ctx.scheduleSave();
+      renderMetricsAndTitleBlock(ctx);
+      ctx.showToast(`Default wall height set to ${formatLength(mm, app.project.unitSystem)}`);
+    },
+    { minMm: MIN_ROOM_MM }
+  );
+
+  el.btnDupRoom.addEventListener('click', ctx.duplicateSelectedRoom);
+  el.btnDelRoom.addEventListener('click', ctx.deleteSelectedRoom);
+}

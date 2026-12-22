@@ -332,4 +332,78 @@ test.describe('Footprint floorplan & elevation sketcher', () => {
     const pngDownload = await pngDownloadPromise;
     expect(pngDownload.suggestedFilename()).toMatch(/\.png$/);
   });
+
+  test('supports Plan resize handle clamping, Alt snap bypass, 1D elevation drag clamping, and keyboard shortcuts', async ({ page }) => {
+    await page.getByRole('button', { name: 'New blank' }).click();
+
+    // Draw Room 1: 10' x 10' at (0, 0)
+    const r1a = await worldFeetToPlanScreen(page, 0, 0);
+    const r1b = await worldFeetToPlanScreen(page, 10, 10);
+    await page.mouse.move(r1a.x, r1a.y);
+    await page.mouse.down();
+    await page.mouse.move(r1b.x, r1b.y, { steps: 6 });
+    await page.mouse.up();
+
+    // Draw Room 2: 8' x 10' at (14, 0) (4' gap)
+    const r2a = await worldFeetToPlanScreen(page, 14, 0);
+    const r2b = await worldFeetToPlanScreen(page, 22, 10);
+    await page.mouse.move(r2a.x, r2a.y);
+    await page.mouse.down();
+    await page.mouse.move(r2b.x, r2b.y, { steps: 6 });
+    await page.mouse.up();
+
+    // Drag Room 2's west resize handle past x=10' (to x=6') -> clamps flush at x=10' (12' x 10')
+    const westHandle = page.locator('#plan-svg [data-action="resize"][data-handle="w"]');
+    const wBox = await westHandle.boundingBox();
+    const targetX = await worldFeetToPlanScreen(page, 6, 5);
+    await page.mouse.move(wBox.x + wBox.width / 2, wBox.y + wBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(targetX.x, wBox.y + wBox.height / 2, { steps: 10 });
+    await page.mouse.up();
+
+    await expect(page.getByTestId('input-room-width')).toHaveValue(`12' 0"`);
+    await expect(page.getByTestId('metric-total-area')).toHaveText('220 sq ft');
+
+    // Keyboard Undo (Ctrl+Z) restores 8' 0" width (180 sq ft)
+    await page.keyboard.press('Control+z');
+    await expect(page.getByTestId('metric-total-area')).toHaveText('180 sq ft');
+
+    // Drag Room 2 horizontally in Front Elevation toward Room 1 (past x=10') -> 1D clamp stops flush at x=10'!
+    const frontRoom2 = page.locator('#front-svg .elev-room.is-selected .elev-body');
+    const fBox = await frontRoom2.boundingBox();
+    const pxFor8Ft = await page.evaluate(() => 8 * 304.8 * window.__footprintApp.camera.pxPerMm);
+    await page.mouse.move(fBox.x + fBox.width / 2, fBox.y + fBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(fBox.x + fBox.width / 2 - pxFor8Ft, fBox.y + fBox.height / 2, { steps: 10 });
+    await page.mouse.up();
+
+    // Room 2 now sits flush at x=10' (overall 18' x 10', perimeter 56' 0")
+    await expect(page.getByTestId('metric-total-perimeter')).toHaveText(`56' 0"`);
+
+    // ArrowLeft nudge into Room 1 is blocked (cannot overlap)
+    await page.keyboard.press('ArrowLeft');
+    await expect(page.locator('#toast')).toContainText('Cannot overlap another room');
+
+    // ArrowRight nudges Room 2 away by 6" (snap step) -> perimeter splits back to 40' + 36' = 76' 0"
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByTestId('metric-total-perimeter')).toHaveText(`76' 0"`);
+
+    // Keyboard Delete removes Room 2
+    await page.keyboard.press('Delete');
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(1);
+
+    // Alt-key snap bypass draws a non-6"-grid width (e.g. fractional inches)
+    const a1 = await worldFeetToPlanScreen(page, 12.17, 1.13);
+    const a2 = await worldFeetToPlanScreen(page, 18.42, 7.38);
+    await page.keyboard.down('Alt');
+    await page.mouse.move(a1.x, a1.y);
+    await page.mouse.down();
+    await page.mouse.move(a2.x, a2.y, { steps: 6 });
+    await page.mouse.up();
+    await page.keyboard.up('Alt');
+
+    const altWidth = await page.getByTestId('input-room-width').inputValue();
+    // 6.25' = 6' 3", not a multiple of 6"
+    expect(altWidth).not.toMatch(/0"|6"$/);
+  });
 });

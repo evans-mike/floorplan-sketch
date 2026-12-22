@@ -1,0 +1,869 @@
+// Canvas pointer interactions (Plan, Front Elevation, Side Elevation) and keyboard shortcuts.
+import { DEFAULT_WALL_HEIGHT_MM } from './units.js';
+import { generateId, computeBounds } from './state.js';
+import {
+  snapAxisPoint,
+  getPlanCandidates,
+  getElevationZCandidates,
+  snapMovedRoom,
+} from './snap.js';
+import {
+  overlapsAny,
+  clampDrawRect,
+  resolveMovePosition,
+  resolveAxisMove,
+  clampResizeRect,
+} from './geometry.js';
+
+export function attachCanvasInteractions(ctx) {
+  const { app, el, MIN_ROOM_MM } = ctx;
+
+  function screenToPlanWorld(svgEl, clientX, clientY) {
+    const rect = svgEl.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    return {
+      sx,
+      sy,
+      x: (sx - app.camera.panX) / app.camera.pxPerMm,
+      y: (sy - app.camera.panY) / app.camera.pxPerMm,
+    };
+  }
+
+  function snapThresholdMm() {
+    // 10 screen pixels converted to world mm for zoom-independent magnetic snapping
+    return 10 / app.camera.pxPerMm;
+  }
+
+  function snapOpts(e) {
+    return {
+      thresholdMm: snapThresholdMm(),
+      gridStepMm: app.snapStepMm,
+      gridEnabled: app.snapEnabled,
+      bypass: e.altKey,
+    };
+  }
+
+  // =========================================================================
+  // PLAN INTERACTION:
+  //   - 1 click + drag on empty canvas => Draw new rectangle immediately
+  //   - 1 click + drag on existing room => Select & move immediately
+  //   - 1 click + drag on resize handle => Resize immediately
+  // =========================================================================
+  el.planSvg.addEventListener('pointerdown', (e) => {
+    if (e.button === 1 || app.tool === 'pan' || app.spacePanning) {
+      e.preventDefault();
+      el.planSvg.setPointerCapture(e.pointerId);
+      el.planSvg.classList.add('cursor-grabbing');
+      app.drag = {
+        type: 'pan',
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        origPanX: app.camera.panX,
+        origPanY: app.camera.panY,
+      };
+      return;
+    }
+
+    if (e.button !== 0) return;
+
+    const target = e.target;
+    const action = target.dataset?.action;
+    const roomId = target.dataset?.roomId;
+    const pt = screenToPlanWorld(el.planSvg, e.clientX, e.clientY);
+
+    if (action === 'resize' && roomId) {
+      const room = app.project.rooms.find((r) => r.id === roomId);
+      if (!room) return;
+      e.preventDefault();
+      el.planSvg.setPointerCapture(e.pointerId);
+      app.selectedId = room.id;
+      app.drag = {
+        type: 'plan-resize',
+        roomId: room.id,
+        handle: target.dataset.handle,
+        orig: { ...room },
+        startX: pt.x,
+        startY: pt.y,
+        hasMoved: false,
+        snapshot: structuredClone(app.project.rooms),
+      };
+      ctx.renderAll();
+      return;
+    }
+
+    if (action === 'move' && roomId) {
+      const room = app.project.rooms.find((r) => r.id === roomId);
+      if (!room) return;
+      e.preventDefault();
+      el.planSvg.setPointerCapture(e.pointerId);
+      app.selectedId = room.id;
+      app.drag = {
+        type: 'plan-move',
+        roomId: room.id,
+        orig: { ...room },
+        startX: pt.x,
+        startY: pt.y,
+        hasMoved: false,
+        snapshot: structuredClone(app.project.rooms),
+      };
+      ctx.renderAll();
+      return;
+    }
+
+    // Empty space in Sketch mode => 1-click drag to draw a new rectangle
+    e.preventDefault();
+    el.planSvg.setPointerCapture(e.pointerId);
+    const { xCandidates, yCandidates } = getPlanCandidates(app.project.rooms);
+    const opts = snapOpts(e);
+    const sx = snapAxisPoint(pt.x, xCandidates, opts);
+    const sy = snapAxisPoint(pt.y, yCandidates, opts);
+
+    app.selectedId = null;
+    app.drag = {
+      type: 'plan-draw',
+      anchorX: sx.value,
+      anchorY: sy.value,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+    };
+    app.draftRect = {
+      id: '__draft__',
+      x: sx.value,
+      y: sy.value,
+      width: 0,
+      depth: 0,
+      height: app.project.defaultWallHeightMm || DEFAULT_WALL_HEIGHT_MM,
+      baseZ: 0,
+    };
+    ctx.renderAll();
+  });
+
+  el.planSvg.addEventListener('pointermove', (e) => {
+    if (!app.drag) {
+      const hoverRoom = e.target.closest?.('[data-room-id]');
+      const nextHov = hoverRoom ? hoverRoom.dataset.roomId : null;
+      if (nextHov !== app.hoveredId) {
+        app.hoveredId = nextHov;
+        ctx.renderCanvases();
+      }
+      return;
+    }
+
+    if (app.drag.type === 'pan') {
+      app.camera.panX = app.drag.origPanX + (e.clientX - app.drag.startClientX);
+      app.camera.panY = app.drag.origPanY + (e.clientY - app.drag.startClientY);
+      ctx.renderCanvases();
+      return;
+    }
+
+    const pt = screenToPlanWorld(el.planSvg, e.clientX, e.clientY);
+    const opts = snapOpts(e);
+
+    if (app.drag.type === 'plan-draw') {
+      const { xCandidates, yCandidates } = getPlanCandidates(app.project.rooms);
+      const sx = snapAxisPoint(pt.x, xCandidates, opts);
+      const sy = snapAxisPoint(pt.y, yCandidates, opts);
+
+      const clamped = clampDrawRect(
+        app.drag.anchorX,
+        app.drag.anchorY,
+        sx.value,
+        sy.value,
+        app.project.rooms
+      );
+
+      app.draftRect.x = clamped.x;
+      app.draftRect.y = clamped.y;
+      app.draftRect.width = clamped.width;
+      app.draftRect.depth = clamped.depth;
+
+      const x1 = clamped.x;
+      const x2 = clamped.x + clamped.width;
+      const y1 = clamped.y;
+      const y2 = clamped.y + clamped.depth;
+
+      app.snapGuides = {
+        x: sx.guide
+          ? [{ pos: sx.guide.pos, from: Math.min(y1, sx.guide.refStart), to: Math.max(y2, sx.guide.refEnd) }]
+          : [],
+        y: sy.guide
+          ? [{ pos: sy.guide.pos, from: Math.min(x1, sy.guide.refStart), to: Math.max(x2, sy.guide.refEnd) }]
+          : [],
+      };
+      ctx.renderCanvases();
+      ctx.renderMetricsAndTitleBlock();
+      return;
+    }
+
+    if (app.drag.type === 'plan-move') {
+      const room = app.project.rooms.find((r) => r.id === app.drag.roomId);
+      if (!room) return;
+      const dx = pt.x - app.drag.startX;
+      const dy = pt.y - app.drag.startY;
+      if (!app.drag.hasMoved && Math.hypot(dx, dy) * app.camera.pxPerMm < 3) {
+        return;
+      }
+      if (!app.drag.hasMoved) {
+        app.drag.hasMoved = true;
+        app.history.push(app.drag.snapshot);
+      }
+      const snapped = snapMovedRoom(
+        app.drag.orig.x + dx,
+        app.drag.orig.y + dy,
+        room.width,
+        room.depth,
+        app.project.rooms,
+        room.id,
+        opts
+      );
+      const resolved = resolveMovePosition(
+        { x: room.x, y: room.y, width: room.width, depth: room.depth },
+        { x: snapped.x, y: snapped.y, width: room.width, depth: room.depth },
+        app.project.rooms,
+        room.id
+      );
+      room.x = resolved.x;
+      room.y = resolved.y;
+      app.snapGuides = snapped.guides;
+      ctx.renderAll();
+      return;
+    }
+
+    if (app.drag.type === 'plan-resize') {
+      const room = app.project.rooms.find((r) => r.id === app.drag.roomId);
+      if (!room) return;
+      const { xCandidates, yCandidates } = getPlanCandidates(app.project.rooms, room.id);
+      const h = app.drag.handle;
+      const orig = app.drag.orig;
+
+      let left = orig.x;
+      let right = orig.x + orig.width;
+      let top = orig.y;
+      let bottom = orig.y + orig.depth;
+      const xGuides = [];
+      const yGuides = [];
+
+      if (h.includes('w')) {
+        const s = snapAxisPoint(pt.x, xCandidates, opts);
+        left = Math.min(right - MIN_ROOM_MM, s.value);
+        if (s.guide) xGuides.push({ pos: s.guide.pos, from: Math.min(top, s.guide.refStart), to: Math.max(bottom, s.guide.refEnd) });
+      }
+      if (h.includes('e')) {
+        const s = snapAxisPoint(pt.x, xCandidates, opts);
+        right = Math.max(left + MIN_ROOM_MM, s.value);
+        if (s.guide) xGuides.push({ pos: s.guide.pos, from: Math.min(top, s.guide.refStart), to: Math.max(bottom, s.guide.refEnd) });
+      }
+      if (h.includes('n')) {
+        const s = snapAxisPoint(pt.y, yCandidates, opts);
+        top = Math.min(bottom - MIN_ROOM_MM, s.value);
+        if (s.guide) yGuides.push({ pos: s.guide.pos, from: Math.min(left, s.guide.refStart), to: Math.max(right, s.guide.refEnd) });
+      }
+      if (h.includes('s')) {
+        const s = snapAxisPoint(pt.y, yCandidates, opts);
+        bottom = Math.max(top + MIN_ROOM_MM, s.value);
+        if (s.guide) yGuides.push({ pos: s.guide.pos, from: Math.min(left, s.guide.refStart), to: Math.max(right, s.guide.refEnd) });
+      }
+
+      const clamped = clampResizeRect(
+        { x: room.x, y: room.y, width: room.width, depth: room.depth },
+        { x: left, y: top, width: right - left, depth: bottom - top },
+        h,
+        app.project.rooms,
+        room.id,
+        MIN_ROOM_MM
+      );
+      const changed =
+        Math.abs(clamped.x - room.x) > 0.1 ||
+        Math.abs(clamped.y - room.y) > 0.1 ||
+        Math.abs(clamped.width - room.width) > 0.1 ||
+        Math.abs(clamped.depth - room.depth) > 0.1;
+      if (changed && !app.drag.hasMoved) {
+        app.drag.hasMoved = true;
+        app.history.push(app.drag.snapshot);
+      }
+      room.x = clamped.x;
+      room.y = clamped.y;
+      room.width = clamped.width;
+      room.depth = clamped.depth;
+      app.snapGuides = { x: xGuides, y: yGuides };
+      ctx.renderAll();
+    }
+  });
+
+  function finishPlanPointer() {
+    if (!app.drag) return;
+    const d = app.drag;
+    app.drag = null;
+    app.snapGuides = null;
+    el.planSvg.classList.remove('cursor-grabbing');
+
+    if (d.type === 'plan-draw') {
+      const rect = app.draftRect;
+      app.draftRect = null;
+      if (
+        rect &&
+        rect.width >= MIN_ROOM_MM &&
+        rect.depth >= MIN_ROOM_MM &&
+        !overlapsAny(rect, app.project.rooms)
+      ) {
+        app.history.push(app.project.rooms);
+        const newRoom = {
+          id: generateId('room'),
+          name: ctx.nextRoomName(),
+          x: rect.x,
+          y: rect.y,
+          width: rect.width,
+          depth: rect.depth,
+          height: app.project.defaultWallHeightMm || DEFAULT_WALL_HEIGHT_MM,
+          baseZ: 0,
+          tint: ctx.nextRoomTint(),
+        };
+        app.project.rooms.push(newRoom);
+        app.selectedId = newRoom.id;
+        ctx.scheduleSave();
+      }
+      ctx.renderAll();
+      return;
+    }
+
+    if ((d.type === 'plan-move' || d.type === 'plan-resize') && d.hasMoved) {
+      ctx.scheduleSave();
+      ctx.renderAll();
+      return;
+    }
+
+    ctx.renderCanvases();
+  }
+
+  el.planSvg.addEventListener('pointerup', finishPlanPointer);
+  el.planSvg.addEventListener('pointercancel', finishPlanPointer);
+  el.planSvg.addEventListener('pointerleave', () => {
+    if (!app.drag && app.hoveredId) {
+      app.hoveredId = null;
+      ctx.renderCanvases();
+    }
+  });
+
+  // Wheel zoom centered on cursor (syncs across all 3 orthographic views)
+  el.planSvg.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      const rect = el.planSvg.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+      const nextScale = Math.max(0.006, Math.min(0.28, app.camera.pxPerMm * factor));
+      const ratio = nextScale / app.camera.pxPerMm;
+
+      app.camera.panX = mx - (mx - app.camera.panX) * ratio;
+      app.camera.panY = my - (my - app.camera.panY) * ratio;
+      app.camera.pxPerMm = nextScale;
+      ctx.renderCanvases();
+    },
+    { passive: false }
+  );
+
+  // =========================================================================
+  // FRONT ELEVATION INTERACTION (South/North)
+  // =========================================================================
+  el.frontSvg.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const target = e.target;
+    const action = target.dataset?.action;
+    const roomId = target.dataset?.roomId;
+    if (!roomId) {
+      app.selectedId = null;
+      ctx.renderAll();
+      return;
+    }
+    const room = app.project.rooms.find((r) => r.id === roomId);
+    if (!room) return;
+
+    e.preventDefault();
+    el.frontSvg.setPointerCapture(e.pointerId);
+    app.selectedId = room.id;
+
+    const rect = el.frontSvg.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    const worldX = (sx - app.camera.panX) / app.camera.pxPerMm;
+    const worldZ = (ctx.getGroundYFront() - sy) / app.camera.pxPerMm;
+
+    if (action === 'elev-resize') {
+      app.drag = {
+        type: 'front-resize',
+        roomId: room.id,
+        handle: target.dataset.handle,
+        orig: { ...room },
+        startX: worldX,
+        startZ: worldZ,
+        hasMoved: false,
+        snapshot: structuredClone(app.project.rooms),
+      };
+    } else {
+      app.drag = {
+        type: 'front-move',
+        roomId: room.id,
+        orig: { ...room },
+        startX: worldX,
+        hasMoved: false,
+        snapshot: structuredClone(app.project.rooms),
+      };
+    }
+    ctx.renderAll();
+  });
+
+  el.frontSvg.addEventListener('pointermove', (e) => {
+    if (!app.drag) {
+      const hoverRoom = e.target.closest?.('[data-room-id]');
+      const nextHov = hoverRoom ? hoverRoom.dataset.roomId : null;
+      if (nextHov !== app.hoveredId) {
+        app.hoveredId = nextHov;
+        ctx.renderCanvases();
+      }
+      return;
+    }
+    if (app.drag.type !== 'front-resize' && app.drag.type !== 'front-move') return;
+
+    const room = app.project.rooms.find((r) => r.id === app.drag.roomId);
+    if (!room) return;
+
+    const rect = el.frontSvg.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    const worldX = (sx - app.camera.panX) / app.camera.pxPerMm;
+    const worldZ = (ctx.getGroundYFront() - sy) / app.camera.pxPerMm;
+    const opts = snapOpts(e);
+
+    if (app.drag.type === 'front-move') {
+      const dx = worldX - app.drag.startX;
+      if (!app.drag.hasMoved && Math.abs(dx) * app.camera.pxPerMm < 3) return;
+      if (!app.drag.hasMoved) {
+        app.drag.hasMoved = true;
+        app.history.push(app.drag.snapshot);
+      }
+      const snapped = snapMovedRoom(
+        app.drag.orig.x + dx,
+        room.y,
+        room.width,
+        room.depth,
+        app.project.rooms,
+        room.id,
+        opts
+      );
+      room.x = resolveAxisMove(room, 'x', snapped.x, app.project.rooms);
+      app.snapGuides = { x: snapped.guides.x, y: [], z: [] };
+      ctx.renderAll();
+      return;
+    }
+
+    const h = app.drag.handle;
+    const orig = app.drag.orig;
+    const zGuides = [];
+    const xGuides = [];
+    const prevState = { x: room.x, width: room.width, height: room.height, baseZ: room.baseZ || 0 };
+
+    if (h === 'top') {
+      const zCands = getElevationZCandidates(app.project.rooms, room.id);
+      const s = snapAxisPoint(worldZ, zCands, opts);
+      const baseZ = orig.baseZ || 0;
+      const newTop = Math.max(baseZ + MIN_ROOM_MM, s.value);
+      room.height = newTop - baseZ;
+      if (s.guide) zGuides.push(s.guide.pos);
+    } else if (h === 'bottom') {
+      const zCands = getElevationZCandidates(app.project.rooms, room.id);
+      const s = snapAxisPoint(worldZ, zCands, opts);
+      const origTop = (orig.baseZ || 0) + orig.height;
+      const newBase = Math.max(0, Math.min(origTop - MIN_ROOM_MM, s.value));
+      room.baseZ = newBase;
+      room.height = origTop - newBase;
+      if (s.guide) zGuides.push(s.guide.pos);
+    } else if (h === 'left') {
+      const { xCandidates } = getPlanCandidates(app.project.rooms, room.id);
+      const s = snapAxisPoint(worldX, xCandidates, opts);
+      const right = orig.x + orig.width;
+      const newLeft = Math.min(right - MIN_ROOM_MM, s.value);
+      const clamped = clampResizeRect(
+        { x: room.x, y: room.y, width: room.width, depth: room.depth },
+        { x: newLeft, y: room.y, width: right - newLeft, depth: room.depth },
+        'w',
+        app.project.rooms,
+        room.id,
+        MIN_ROOM_MM
+      );
+      room.x = clamped.x;
+      room.width = clamped.width;
+      if (s.guide) xGuides.push({ pos: s.guide.pos });
+    } else if (h === 'right') {
+      const { xCandidates } = getPlanCandidates(app.project.rooms, room.id);
+      const s = snapAxisPoint(worldX, xCandidates, opts);
+      const newRight = Math.max(orig.x + MIN_ROOM_MM, s.value);
+      const clamped = clampResizeRect(
+        { x: room.x, y: room.y, width: room.width, depth: room.depth },
+        { x: orig.x, y: room.y, width: newRight - orig.x, depth: room.depth },
+        'e',
+        app.project.rooms,
+        room.id,
+        MIN_ROOM_MM
+      );
+      room.width = clamped.width;
+      if (s.guide) xGuides.push({ pos: s.guide.pos });
+    }
+
+    const changed =
+      Math.abs(room.x - prevState.x) > 0.1 ||
+      Math.abs(room.width - prevState.width) > 0.1 ||
+      Math.abs(room.height - prevState.height) > 0.1 ||
+      Math.abs((room.baseZ || 0) - prevState.baseZ) > 0.1;
+    if (changed && !app.drag.hasMoved) {
+      app.drag.hasMoved = true;
+      app.history.push(app.drag.snapshot);
+    }
+
+    app.snapGuides = { x: xGuides, y: [], z: zGuides };
+    ctx.renderAll();
+  });
+
+  function finishElevationPointer() {
+    if (!app.drag) return;
+    const d = app.drag;
+    app.drag = null;
+    app.snapGuides = null;
+    if (d.hasMoved) {
+      ctx.scheduleSave();
+    }
+    ctx.renderAll();
+  }
+
+  el.frontSvg.addEventListener('pointerup', finishElevationPointer);
+  el.frontSvg.addEventListener('pointercancel', finishElevationPointer);
+  el.frontSvg.addEventListener('pointerleave', () => {
+    if (!app.drag && app.hoveredId) {
+      app.hoveredId = null;
+      ctx.renderCanvases();
+    }
+  });
+
+  // =========================================================================
+  // SIDE ELEVATION INTERACTION (East/West)
+  // =========================================================================
+  el.sideSvg.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const target = e.target;
+    const action = target.dataset?.action;
+    const roomId = target.dataset?.roomId;
+    if (!roomId) {
+      app.selectedId = null;
+      ctx.renderAll();
+      return;
+    }
+    const room = app.project.rooms.find((r) => r.id === roomId);
+    if (!room) return;
+
+    e.preventDefault();
+    el.sideSvg.setPointerCapture(e.pointerId);
+    app.selectedId = room.id;
+
+    const rect = el.sideSvg.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+
+    if (app.sideMode === 'upright') {
+      if (action === 'elev-resize') {
+        app.drag = {
+          type: 'side-resize',
+          mode: 'upright',
+          roomId: room.id,
+          handle: target.dataset.handle,
+          orig: { ...room },
+          startSy: sy,
+          hasMoved: false,
+          snapshot: structuredClone(app.project.rooms),
+        };
+      }
+      ctx.renderAll();
+      return;
+    }
+
+    const worldY = (sy - app.camera.panY) / app.camera.pxPerMm;
+    const worldZ = (sx - ctx.getGroundXSide()) / app.camera.pxPerMm;
+
+    if (action === 'elev-resize') {
+      app.drag = {
+        type: 'side-resize',
+        mode: 'aligned',
+        roomId: room.id,
+        handle: target.dataset.handle,
+        orig: { ...room },
+        startY: worldY,
+        startZ: worldZ,
+        hasMoved: false,
+        snapshot: structuredClone(app.project.rooms),
+      };
+    } else {
+      app.drag = {
+        type: 'side-move',
+        roomId: room.id,
+        orig: { ...room },
+        startY: worldY,
+        hasMoved: false,
+        snapshot: structuredClone(app.project.rooms),
+      };
+    }
+    ctx.renderAll();
+  });
+
+  el.sideSvg.addEventListener('pointermove', (e) => {
+    if (!app.drag) {
+      const hoverRoom = e.target.closest?.('[data-room-id]');
+      const nextHov = hoverRoom ? hoverRoom.dataset.roomId : null;
+      if (nextHov !== app.hoveredId) {
+        app.hoveredId = nextHov;
+        ctx.renderCanvases();
+      }
+      return;
+    }
+    if (app.drag.type !== 'side-resize' && app.drag.type !== 'side-move') return;
+
+    const room = app.project.rooms.find((r) => r.id === app.drag.roomId);
+    if (!room) return;
+
+    const rect = el.sideSvg.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    const opts = snapOpts(e);
+
+    if (app.drag.type === 'side-resize' && app.drag.mode === 'upright') {
+      const sideSize = ctx.getSvgSize(el.sideSvg);
+      const bounds = computeBounds(app.project.rooms);
+      const usableW = Math.max(60, sideSize.width - 56);
+      const scale = Math.min(app.camera.pxPerMm, usableW / Math.max(bounds.depth, 3000));
+      const groundY = sideSize.height - 34;
+      const worldZ = (groundY - sy) / scale;
+      const zCands = getElevationZCandidates(app.project.rooms, room.id);
+      const s = snapAxisPoint(worldZ, zCands, opts);
+      const baseZ = app.drag.orig.baseZ || 0;
+      const nextHeight = Math.max(MIN_ROOM_MM, s.value - baseZ);
+      if (Math.abs(nextHeight - room.height) > 0.1 && !app.drag.hasMoved) {
+        app.drag.hasMoved = true;
+        app.history.push(app.drag.snapshot);
+      }
+      room.height = nextHeight;
+      ctx.renderAll();
+      return;
+    }
+
+    const worldY = (sy - app.camera.panY) / app.camera.pxPerMm;
+    const worldZ = (sx - ctx.getGroundXSide()) / app.camera.pxPerMm;
+
+    if (app.drag.type === 'side-move') {
+      const dy = worldY - app.drag.startY;
+      if (!app.drag.hasMoved && Math.abs(dy) * app.camera.pxPerMm < 3) return;
+      if (!app.drag.hasMoved) {
+        app.drag.hasMoved = true;
+        app.history.push(app.drag.snapshot);
+      }
+      const snapped = snapMovedRoom(
+        room.x,
+        app.drag.orig.y + dy,
+        room.width,
+        room.depth,
+        app.project.rooms,
+        room.id,
+        opts
+      );
+      room.y = resolveAxisMove(room, 'y', snapped.y, app.project.rooms);
+      app.snapGuides = { x: [], y: snapped.guides.y, z: [] };
+      ctx.renderAll();
+      return;
+    }
+
+    const h = app.drag.handle;
+    const orig = app.drag.orig;
+    const zGuides = [];
+    const yGuides = [];
+    const prevState = { y: room.y, depth: room.depth, height: room.height, baseZ: room.baseZ || 0 };
+
+    if (h === 'top') {
+      const zCands = getElevationZCandidates(app.project.rooms, room.id);
+      const s = snapAxisPoint(worldZ, zCands, opts);
+      const baseZ = orig.baseZ || 0;
+      const newTop = Math.max(baseZ + MIN_ROOM_MM, s.value);
+      room.height = newTop - baseZ;
+      if (s.guide) zGuides.push(s.guide.pos);
+    } else if (h === 'bottom') {
+      const zCands = getElevationZCandidates(app.project.rooms, room.id);
+      const s = snapAxisPoint(worldZ, zCands, opts);
+      const origTop = (orig.baseZ || 0) + orig.height;
+      const newBase = Math.max(0, Math.min(origTop - MIN_ROOM_MM, s.value));
+      room.baseZ = newBase;
+      room.height = origTop - newBase;
+      if (s.guide) zGuides.push(s.guide.pos);
+    } else if (h === 'yStart') {
+      const { yCandidates } = getPlanCandidates(app.project.rooms, room.id);
+      const s = snapAxisPoint(worldY, yCandidates, opts);
+      const bottom = orig.y + orig.depth;
+      const newTop = Math.min(bottom - MIN_ROOM_MM, s.value);
+      const clamped = clampResizeRect(
+        { x: room.x, y: room.y, width: room.width, depth: room.depth },
+        { x: room.x, y: newTop, width: room.width, depth: bottom - newTop },
+        'n',
+        app.project.rooms,
+        room.id,
+        MIN_ROOM_MM
+      );
+      room.y = clamped.y;
+      room.depth = clamped.depth;
+      if (s.guide) yGuides.push({ pos: s.guide.pos });
+    } else if (h === 'yEnd') {
+      const { yCandidates } = getPlanCandidates(app.project.rooms, room.id);
+      const s = snapAxisPoint(worldY, yCandidates, opts);
+      const newBottom = Math.max(orig.y + MIN_ROOM_MM, s.value);
+      const clamped = clampResizeRect(
+        { x: room.x, y: room.y, width: room.width, depth: room.depth },
+        { x: room.x, y: orig.y, width: room.width, depth: newBottom - orig.y },
+        's',
+        app.project.rooms,
+        room.id,
+        MIN_ROOM_MM
+      );
+      room.depth = clamped.depth;
+      if (s.guide) yGuides.push({ pos: s.guide.pos });
+    }
+
+    const changed =
+      Math.abs(room.y - prevState.y) > 0.1 ||
+      Math.abs(room.depth - prevState.depth) > 0.1 ||
+      Math.abs(room.height - prevState.height) > 0.1 ||
+      Math.abs((room.baseZ || 0) - prevState.baseZ) > 0.1;
+    if (changed && !app.drag.hasMoved) {
+      app.drag.hasMoved = true;
+      app.history.push(app.drag.snapshot);
+    }
+
+    app.snapGuides = { x: [], y: yGuides, z: zGuides };
+    ctx.renderAll();
+  });
+
+  el.sideSvg.addEventListener('pointerup', finishElevationPointer);
+  el.sideSvg.addEventListener('pointercancel', finishElevationPointer);
+  el.sideSvg.addEventListener('pointerleave', () => {
+    if (!app.drag && app.hoveredId) {
+      app.hoveredId = null;
+      ctx.renderCanvases();
+    }
+  });
+}
+
+export function attachKeyboardShortcuts(ctx) {
+  const { app } = ctx;
+
+  window.addEventListener('keydown', (e) => {
+    const tag = document.activeElement?.tagName;
+    const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+    if (e.code === 'Space' && !typing && !app.spacePanning) {
+      e.preventDefault();
+      app.spacePanning = true;
+      ctx.updateToolbarState();
+      return;
+    }
+
+    if (typing) return;
+
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+      e.preventDefault();
+      ctx.doUndo();
+      return;
+    }
+    if ((mod && e.key.toLowerCase() === 'z' && e.shiftKey) || (mod && e.key.toLowerCase() === 'y')) {
+      e.preventDefault();
+      ctx.doRedo();
+      return;
+    }
+    if (mod && e.key.toLowerCase() === 'd') {
+      e.preventDefault();
+      ctx.duplicateSelectedRoom();
+      return;
+    }
+
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (app.selectedId) {
+        e.preventDefault();
+        ctx.deleteSelectedRoom();
+      }
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      app.selectedId = null;
+      ctx.renderAll();
+      return;
+    }
+
+    if (e.key.toLowerCase() === 'v' || e.key.toLowerCase() === 'r') {
+      app.tool = 'sketch';
+      ctx.updateToolbarState();
+      return;
+    }
+    if (e.key.toLowerCase() === 'h') {
+      app.tool = 'pan';
+      ctx.updateToolbarState();
+      return;
+    }
+    if (e.key.toLowerCase() === 's' && !mod) {
+      app.snapEnabled = !app.snapEnabled;
+      ctx.updateToolbarState();
+      return;
+    }
+    if (e.key.toLowerCase() === 'e') {
+      app.showElevations = !app.showElevations;
+      ctx.updateToolbarState();
+      requestAnimationFrame(() => ctx.fitToView());
+      return;
+    }
+    if (e.key.toLowerCase() === 'p') {
+      app.showPerimeterDims = !app.showPerimeterDims;
+      ctx.updateToolbarState();
+      ctx.renderCanvases();
+      return;
+    }
+    if (e.key === '0') {
+      ctx.fitToView();
+      return;
+    }
+
+    // Arrow keys nudge selected room by snap increment (respecting non-overlap)
+    if (app.selectedId && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+      const room = ctx.getSelectedRoom();
+      if (!room) return;
+      e.preventDefault();
+      const step = app.snapEnabled ? app.snapStepMm : 25.4;
+      let nextX = room.x;
+      let nextY = room.y;
+      if (e.key === 'ArrowLeft') nextX -= step;
+      if (e.key === 'ArrowRight') nextX += step;
+      if (e.key === 'ArrowUp') nextY -= step;
+      if (e.key === 'ArrowDown') nextY += step;
+      if (overlapsAny({ ...room, x: nextX, y: nextY }, app.project.rooms, room.id)) {
+        ctx.showToast('Cannot overlap another room');
+        return;
+      }
+      app.history.push(app.project.rooms);
+      room.x = nextX;
+      room.y = nextY;
+      ctx.scheduleSave();
+      ctx.renderAll();
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'Space' && app.spacePanning) {
+      app.spacePanning = false;
+      ctx.updateToolbarState();
+    }
+  });
+}
