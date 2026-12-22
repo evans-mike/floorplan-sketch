@@ -50,8 +50,13 @@ export function attachCanvasInteractions(ctx) {
   //   - 1 click + drag on existing room => Select & move immediately
   //   - 1 click + drag on resize handle => Resize immediately
   // =========================================================================
+  // Suppress browser context menu on Plan SVG so right-click drag pans cleanly
+  el.planSvg.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+  });
+
   el.planSvg.addEventListener('pointerdown', (e) => {
-    if (e.button === 1 || app.tool === 'pan' || app.spacePanning) {
+    if (e.button === 1 || e.button === 2 || app.tool === 'pan' || app.spacePanning) {
       e.preventDefault();
       el.planSvg.setPointerCapture(e.pointerId);
       el.planSvg.classList.add('cursor-grabbing');

@@ -405,5 +405,26 @@ test.describe('Footprint floorplan & elevation sketcher', () => {
     const altWidth = await page.getByTestId('input-room-width').inputValue();
     // 6.25' = 6' 3", not a multiple of 6"
     expect(altWidth).not.toMatch(/0"|6"$/);
+
+    // Right-click drag engages pan cleanly without drawing or moving rooms
+    const beforePan = await page.evaluate(() => ({
+      panX: window.__footprintApp.camera.panX,
+      panY: window.__footprintApp.camera.panY,
+      rooms: window.__footprintApp.project.rooms.length,
+    }));
+    const panStart = await worldFeetToPlanScreen(page, 5, 5);
+    await page.mouse.move(panStart.x, panStart.y);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(panStart.x + 80, panStart.y + 45, { steps: 6 });
+    await page.mouse.up({ button: 'right' });
+
+    const afterPan = await page.evaluate(() => ({
+      panX: window.__footprintApp.camera.panX,
+      panY: window.__footprintApp.camera.panY,
+      rooms: window.__footprintApp.project.rooms.length,
+    }));
+    expect(afterPan.panX).toBeCloseTo(beforePan.panX + 80, 1);
+    expect(afterPan.panY).toBeCloseTo(beforePan.panY + 45, 1);
+    expect(afterPan.rooms).toBe(beforePan.rooms);
   });
 });
