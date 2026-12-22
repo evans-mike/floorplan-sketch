@@ -1,0 +1,282 @@
+import { test, expect } from '@playwright/test';
+
+// Helper to convert world coordinates (in feet) to screen coordinates inside plan-svg
+async function worldFeetToPlanScreen(page, xFt, yFt) {
+  return page.evaluate(({ xFt, yFt }) => {
+    const app = window.__footprintApp;
+    const rect = document.getElementById('plan-svg').getBoundingClientRect();
+    const mmX = xFt * 304.8;
+    const mmY = yFt * 304.8;
+    return {
+      x: rect.left + mmX * app.camera.pxPerMm + app.camera.panX,
+      y: rect.top + mmY * app.camera.pxPerMm + app.camera.panY,
+    };
+  }, { xFt, yFt });
+}
+
+test.describe('Footprint floorplan & elevation sketcher', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await expect(page.getByTestId('plan-svg')).toBeVisible();
+    // Wait for initial requestAnimationFrame fit & save
+    await page.waitForFunction(() => {
+      const keys = Object.keys(localStorage);
+      return keys.some((k) => k.startsWith('footprint:v1:svg:'));
+    });
+  });
+
+  test('renders starter floorplan, orthographic elevations, square footage, perimeter, and saves SVG to localStorage', async ({ page }) => {
+    // Starter plan has:
+    // Living 16x14 (224), Kitchen 12x10 (120), Bedroom 12x12 (144), Bath 8x8 (64) => 552 sq ft
+    // Exact exterior perimeter (including re-entrant notch between Kitchen & Bath):
+    // 28 + 10 + 12 + 4 + 4 + 8 + 8 + 4 + 12 + 26 = 116' 0"
+    await expect(page.getByTestId('metric-total-area')).toHaveText('552 sq ft');
+    await expect(page.getByTestId('metric-total-perimeter')).toHaveText(`116' 0"`);
+    await expect(page.getByTestId('metric-room-count')).toHaveText('4');
+
+    // All 3 orthographic views render the 4 rooms
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(4);
+    await expect(page.locator('#front-svg .elev-room')).toHaveCount(4);
+    await expect(page.locator('#side-svg .elev-room')).toHaveCount(4);
+
+    // Architectural perimeter dimension lines exist on Plan SVG
+    const dimCount = await page.locator('#plan-svg .arch-dim').count();
+    expect(dimCount).toBeGreaterThanOrEqual(6);
+
+    // Standalone SVG is stored in localStorage
+    const storedSvg = await page.evaluate(() => {
+      const key = Object.keys(localStorage).find((k) => k.startsWith('footprint:v1:svg:'));
+      return key ? localStorage.getItem(key) : null;
+    });
+    expect(storedSvg).toContain('<svg');
+    expect(storedSvg).toContain('Plan view (Top)');
+    expect(storedSvg).toContain('Front elevation');
+    expect(storedSvg).toContain('Side elevation');
+    expect(storedSvg).toContain('552 sq ft');
+  });
+
+  test('1-click drag on blank canvas draws a rectangle with immediate live dimensions, 8 ft default walls, area, and perimeter', async ({ page }) => {
+    await page.getByRole('button', { name: 'New blank' }).click();
+    await expect(page.getByTestId('metric-room-count')).toHaveText('0');
+    await expect(page.getByTestId('metric-total-area')).toHaveText('0 sq ft');
+
+    // 1-click drag from (2', 2') to (14', 12') => 12' x 10' = 120 sq ft, perimeter = 44' 0"
+    const p1 = await worldFeetToPlanScreen(page, 2, 2);
+    const p2 = await worldFeetToPlanScreen(page, 14, 12);
+
+    await page.mouse.move(p1.x, p1.y);
+    await page.mouse.down();
+    await page.mouse.move(p2.x, p2.y, { steps: 10 });
+
+    // Live dimensions render immediately BEFORE mouseup!
+    const draft = page.getByTestId('draft-rect');
+    await expect(draft).toBeVisible();
+    await expect(draft).toContainText(`12' 0" × 10' 0"`);
+    await expect(draft).toContainText('120 sq ft');
+    await expect(page.getByTestId('metric-total-area')).toHaveText('120 sq ft');
+    await expect(page.getByTestId('metric-total-perimeter')).toHaveText(`44' 0"`);
+
+    await page.mouse.up();
+
+    // Committed immediately with default 8' 0" wall height
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(1);
+    await expect(page.locator('#front-svg .elev-room')).toHaveCount(1);
+    await expect(page.locator('#side-svg .elev-room')).toHaveCount(1);
+    await expect(page.getByTestId('input-room-width')).toHaveValue(`12' 0"`);
+    await expect(page.getByTestId('input-room-depth')).toHaveValue(`10' 0"`);
+    await expect(page.getByTestId('input-room-height')).toHaveValue(`8' 0"`);
+    await expect(page.getByTestId('room-calc-area')).toHaveText('120 sq ft');
+    await expect(page.getByTestId('room-calc-perim')).toHaveText(`44' 0"`);
+  });
+
+  test('1-click hold and drag moves a rectangle, snaps flush to neighbor, and recalculates shared-wall exterior perimeter', async ({ page }) => {
+    await page.getByRole('button', { name: 'New blank' }).click();
+
+    // Draw Room 1: 10' x 10' at (0, 0)
+    const r1a = await worldFeetToPlanScreen(page, 0, 0);
+    const r1b = await worldFeetToPlanScreen(page, 10, 10);
+    await page.mouse.move(r1a.x, r1a.y);
+    await page.mouse.down();
+    await page.mouse.move(r1b.x, r1b.y, { steps: 8 });
+    await page.mouse.up();
+
+    // Draw Room 2: 10' x 10' at (14, 0) — 4' gap initially
+    const r2a = await worldFeetToPlanScreen(page, 14, 0);
+    const r2b = await worldFeetToPlanScreen(page, 24, 10);
+    await page.mouse.move(r2a.x, r2a.y);
+    await page.mouse.down();
+    await page.mouse.move(r2b.x, r2b.y, { steps: 8 });
+    await page.mouse.up();
+
+    // Two separate 10x10 rooms => 200 sq ft, perimeter = 40 + 40 = 80' 0"
+    await expect(page.getByTestId('metric-total-area')).toHaveText('200 sq ft');
+    await expect(page.getByTestId('metric-total-perimeter')).toHaveText(`80' 0"`);
+
+    // 1-click hold on Room 2 center (19', 5') and drag left to snap flush at x=10' (center 15', 5')
+    const from = await worldFeetToPlanScreen(page, 19, 5);
+    const to = await worldFeetToPlanScreen(page, 15, 5);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 12 });
+    await page.mouse.up();
+
+    // Now flush wall-to-wall forming a 20' x 10' footprint => 200 sq ft, exterior perimeter drops to 60' 0"!
+    await expect(page.getByTestId('metric-total-area')).toHaveText('200 sq ft');
+    await expect(page.getByTestId('metric-total-perimeter')).toHaveText(`60' 0"`);
+    await expect(page.getByTestId('metric-overall-bounds')).toHaveText(`20' × 10'`);
+  });
+
+  test('prohibits overlapping rectangles when drawing, moving, resizing, and editing dimensions', async ({ page }) => {
+    await page.getByRole('button', { name: 'New blank' }).click();
+
+    // Draw Room 1: 10' x 10' at (0, 0)
+    const r1a = await worldFeetToPlanScreen(page, 0, 0);
+    const r1b = await worldFeetToPlanScreen(page, 10, 10);
+    await page.mouse.move(r1a.x, r1a.y);
+    await page.mouse.down();
+    await page.mouse.move(r1b.x, r1b.y, { steps: 8 });
+    await page.mouse.up();
+
+    // Try drawing Room 2 starting at (14, 0) and dragging straight THROUGH Room 1 to (4, 10)
+    // Should clamp flush at x=10' (4' wide x 10' deep) without overlapping Room 1!
+    const r2a = await worldFeetToPlanScreen(page, 14, 0);
+    const r2b = await worldFeetToPlanScreen(page, 4, 10);
+    await page.mouse.move(r2a.x, r2a.y);
+    await page.mouse.down();
+    await page.mouse.move(r2b.x, r2b.y, { steps: 10 });
+    await page.mouse.up();
+
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(2);
+    // Room 2 clamped to 4' x 10' => total 140 sq ft, zero overlap
+    await expect(page.getByTestId('metric-total-area')).toHaveText('140 sq ft');
+
+    // Now try dragging Room 2 directly on top of Room 1 (from center 12', 5' to 5', 5')
+    const dragFrom = await worldFeetToPlanScreen(page, 12, 5);
+    const dragInto = await worldFeetToPlanScreen(page, 5, 5);
+    await page.mouse.move(dragFrom.x, dragFrom.y);
+    await page.mouse.down();
+    await page.mouse.move(dragInto.x, dragInto.y, { steps: 10 });
+    await page.mouse.up();
+
+    // Verify programmatically that NO two rooms overlap
+    const hasOverlap = await page.evaluate(() => {
+      const rooms = window.__footprintApp.project.rooms;
+      for (let i = 0; i < rooms.length; i++) {
+        for (let j = i + 1; j < rooms.length; j++) {
+          const a = rooms[i];
+          const b = rooms[j];
+          if (
+            a.x < b.x + b.width - 0.5 &&
+            a.x + a.width > b.x + 0.5 &&
+            a.y < b.y + b.depth - 0.5 &&
+            a.y + a.depth > b.y + 0.5
+          ) {
+            return true;
+          }
+        }
+      }
+      return false;
+    });
+    expect(hasOverlap).toBe(false);
+
+    // Also try typing an overlapping position via inspector
+    const room1 = page.locator('#plan-svg .room-node').first();
+    await room1.click();
+    await page.getByTestId('input-room-width').fill(`12' 0"`);
+    await page.getByTestId('input-room-width').press('Enter');
+    // Since Room 2 sits flush at x=10', widening Room 1 to 12' is rejected!
+    await expect(page.getByTestId('input-room-width')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  test('edits wall height directly in Front Elevation and syncs live across Side Elevation and Inspector', async ({ page }) => {
+    await page.getByRole('button', { name: 'New blank' }).click();
+
+    // Draw a 12' x 10' room (default 8' wall height)
+    const p1 = await worldFeetToPlanScreen(page, 2, 2);
+    const p2 = await worldFeetToPlanScreen(page, 14, 12);
+    await page.mouse.move(p1.x, p1.y);
+    await page.mouse.down();
+    await page.mouse.move(p2.x, p2.y, { steps: 8 });
+    await page.mouse.up();
+
+    await expect(page.getByTestId('input-room-height')).toHaveValue(`8' 0"`);
+
+    // Drag the top handle in Front Elevation upward to raise the wall to 10' 0"
+    const topHandle = page.locator('#front-svg [data-action="elev-resize"][data-handle="top"]');
+    await expect(topHandle).toBeVisible();
+    const box = await topHandle.boundingBox();
+    const pxFor2Ft = await page.evaluate(() => 2 * 304.8 * window.__footprintApp.camera.pxPerMm);
+
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - pxFor2Ft, { steps: 10 });
+    await page.mouse.up();
+
+    await expect(page.getByTestId('input-room-height')).toHaveValue(`10' 0"`);
+    // Both Front and Side elevation labels reflect 10' immediately
+    await expect(page.locator('#front-svg .elev-room')).toContainText(`H 10'`);
+    await expect(page.locator('#side-svg .elev-room')).toContainText(`H 10'`);
+
+    // Now edit wall height directly from the aligned Side Elevation (drag outer height handle rightward by +2' -> 12' 0")
+    const sideHeightHandle = page.locator('#side-svg [data-action="elev-resize"][data-handle="top"]');
+    await expect(sideHeightHandle).toBeVisible();
+    const sBox = await sideHeightHandle.boundingBox();
+    await page.mouse.move(sBox.x + sBox.width / 2, sBox.y + sBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(sBox.x + sBox.width / 2 + pxFor2Ft, sBox.y + sBox.height / 2, { steps: 10 });
+    await page.mouse.up();
+
+    await expect(page.getByTestId('input-room-height')).toHaveValue(`12' 0"`);
+    await expect(page.locator('#front-svg .elev-room')).toContainText(`H 12'`);
+    await expect(page.locator('#side-svg .elev-room')).toContainText(`H 12'`);
+  });
+
+  test('toggles between Imperial (ft/in) and Metric (m / m²) cleanly', async ({ page }) => {
+    await expect(page.getByTestId('metric-total-area')).toContainText('sq ft');
+    await expect(page.getByTestId('metric-total-perimeter')).toContainText(`'`);
+
+    await page.getByRole('button', { name: 'Metric' }).click();
+
+    await expect(page.getByTestId('metric-total-area')).toContainText('m²');
+    await expect(page.getByTestId('metric-total-perimeter')).toContainText('m');
+    // 552 sq ft = 51.28 m² => 51.3 m²
+    await expect(page.getByTestId('metric-total-area')).toHaveText('51.3 m²');
+
+    await page.getByRole('button', { name: 'ft / in' }).click();
+    await expect(page.getByTestId('metric-total-area')).toHaveText('552 sq ft');
+  });
+
+  test('persists drawn rooms and SVG in localStorage across reload and exports PNG & SVG downloads', async ({ page }) => {
+    await page.getByRole('button', { name: 'New blank' }).click();
+
+    const p1 = await worldFeetToPlanScreen(page, 0, 0);
+    const p2 = await worldFeetToPlanScreen(page, 10, 8);
+    await page.mouse.move(p1.x, p1.y);
+    await page.mouse.down();
+    await page.mouse.move(p2.x, p2.y, { steps: 8 });
+    await page.mouse.up();
+
+    // Wait for debounced save to finish
+    await expect(page.locator('#tb-saved-indicator')).toHaveText('Saved SVG');
+
+    // Reload page and confirm room persists
+    await page.reload();
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(1);
+    await expect(page.getByTestId('metric-total-area')).toHaveText('80 sq ft');
+    await expect(page.getByTestId('metric-total-perimeter')).toHaveText(`36' 0"`);
+
+    // Verify SVG download
+    const svgDownloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'SVG', exact: true }).click();
+    const svgDownload = await svgDownloadPromise;
+    expect(svgDownload.suggestedFilename()).toMatch(/\.svg$/);
+
+    // Verify PNG download
+    const pngDownloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download PNG' }).click();
+    const pngDownload = await pngDownloadPromise;
+    expect(pngDownload.suggestedFilename()).toMatch(/\.png$/);
+  });
+});

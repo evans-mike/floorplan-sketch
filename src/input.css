@@ -1,0 +1,15 @@
+@import "tailwindcss";
+
+@theme {
+  --color-vellum: #F7F9FB;
+  --color-desk: #E9EEF3;
+  --color-ink: #132233;
+  --color-muted: #56687A;
+  --color-line: #D5DFE9;
+  --color-blueprint: #1B5E9E;
+  --color-blueprint-soft: #E5F0FA;
+  --color-coral: #C94A38;
+
+  --font-sans: 'IBM Plex Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}

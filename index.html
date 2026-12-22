@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full overflow-hidden">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Footprint — Architectural Floorplan &amp; Elevation Sketcher</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./dist/tailwind.css" />
+</head>
+<body class="h-full overflow-hidden bg-desk text-ink font-sans text-[13px] leading-snug antialiased">
+  <div class="flex flex-col h-screen w-screen overflow-hidden">
+    <!-- Top drafting toolbar -->
+    <header class="flex items-center gap-2 px-3 py-1.5 bg-white border-b border-line shrink-0 flex-wrap min-h-[46px]" role="banner">
+      <div class="flex items-center gap-2">
+        <div class="flex items-center justify-center text-ink" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <rect x="2.5" y="2.5" width="11.5" height="10.5" stroke="currentColor" stroke-width="2"/>
+            <rect x="14" y="2.5" width="7.5" height="10.5" stroke="#1B5E9E" stroke-width="1.8"/>
+            <rect x="2.5" y="16" width="11.5" height="5.5" stroke="#1B5E9E" stroke-width="1.8"/>
+            <line x1="2.5" y1="13" x2="2.5" y2="16" stroke="#C94A38" stroke-width="1.4" stroke-dasharray="1.5 1.5"/>
+            <line x1="14" y1="13" x2="14" y2="16" stroke="#C94A38" stroke-width="1.4" stroke-dasharray="1.5 1.5"/>
+          </svg>
+        </div>
+        <span class="font-bold text-sm tracking-tight text-ink">Footprint</span>
+        <input
+          id="project-name-input"
+          class="w-40 px-2 py-1 rounded border border-transparent bg-transparent font-medium text-ink hover:bg-vellum hover:border-line focus:bg-white focus:border-blueprint focus:outline-none"
+          type="text"
+          value="Studio floorplan"
+          aria-label="Project name"
+          title="Rename current plan"
+        />
+      </div>
+
+      <div class="w-px h-5.5 bg-line mx-0.5" aria-hidden="true"></div>
+
+      <!-- Mode controls: Unified Sketch (default) + Pan -->
+      <div class="flex items-center gap-0.5 p-0.5 rounded-md bg-desk" role="group" aria-label="Interaction tool">
+        <button id="tool-sketch" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded font-medium cursor-pointer whitespace-nowrap bg-white text-ink shadow-xs focus-visible:outline-2 focus-visible:outline-blueprint" data-tool="sketch" title="Sketch mode: drag empty space to draw, drag a room to move (V)">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2" y="2" width="12" height="12" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.5 1.5"/><circle cx="14" cy="14" r="1.5" fill="currentColor"/></svg>
+          <span>Sketch</span>
+        </button>
+        <button id="tool-pan" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded font-medium cursor-pointer whitespace-nowrap bg-transparent text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-blueprint" data-tool="pan" title="Pan sheet (H or hold Space)">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1.5v13M1.5 8h13M8 1.5L6 3.5M8 1.5l2 2M8 14.5l-2-2M8 14.5l2-2M1.5 8l2-2M1.5 8l2 2M14.5 8l-2-2M14.5 8l-2 2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>
+          <span>Pan</span>
+        </button>
+      </div>
+
+      <!-- Units switch -->
+      <div class="flex items-center gap-0.5 p-0.5 rounded-md bg-desk" role="group" aria-label="Measurement units">
+        <button id="unit-imperial" class="inline-flex items-center px-2.5 py-1 rounded font-medium cursor-pointer whitespace-nowrap bg-white text-ink shadow-xs focus-visible:outline-2 focus-visible:outline-blueprint" data-unit="imperial" title="Feet and inches">ft / in</button>
+        <button id="unit-metric" class="inline-flex items-center px-2.5 py-1 rounded font-medium cursor-pointer whitespace-nowrap bg-transparent text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-blueprint" data-unit="metric" title="Meters and centimeters">Metric</button>
+      </div>
+
+      <!-- Snap step -->
+      <div class="flex items-center gap-1">
+        <button id="toggle-snap" class="inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded border font-medium cursor-pointer whitespace-nowrap bg-blueprint-soft border-blueprint text-blueprint focus-visible:outline-2 focus-visible:outline-blueprint" title="Toggle grid and edge snapping (S)" aria-pressed="true">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 2v6a4 4 0 0 0 8 0V2M4 5h2.5M9.5 5H12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span>Snap</span>
+        </button>
+        <select id="snap-step-select" class="h-7 px-1.5 rounded border border-line bg-white font-mono text-xs cursor-pointer focus-visible:outline-2 focus-visible:outline-blueprint" aria-label="Snap increment" title="Grid snap increment"></select>
+      </div>
+
+      <!-- View toggles -->
+      <div class="flex items-center gap-1">
+        <button id="toggle-elevations" class="inline-flex items-center justify-center h-7 px-2.5 rounded border font-medium cursor-pointer whitespace-nowrap bg-blueprint-soft border-blueprint text-blueprint focus-visible:outline-2 focus-visible:outline-blueprint" title="Show or hide front and side elevations (E)" aria-pressed="true">
+          Elevations
+        </button>
+        <button id="toggle-perimeter" class="inline-flex items-center justify-center h-7 px-2.5 rounded border font-medium cursor-pointer whitespace-nowrap bg-blueprint-soft border-blueprint text-blueprint focus-visible:outline-2 focus-visible:outline-blueprint" title="Show or hide exterior perimeter dimension chains (P)" aria-pressed="true">
+          Perimeter
+        </button>
+        <button id="btn-fit" class="inline-flex items-center justify-center h-7 px-2.5 rounded border border-line bg-white text-ink font-medium cursor-pointer whitespace-nowrap hover:bg-vellum hover:border-slate-300 focus-visible:outline-2 focus-visible:outline-blueprint" title="Fit drawing to viewport (0)">Fit</button>
+      </div>
+
+      <!-- History -->
+      <div class="flex items-center gap-1">
+        <button id="btn-undo" class="inline-flex items-center justify-center w-7 h-7 rounded border border-line bg-white text-ink cursor-pointer hover:bg-vellum hover:border-slate-300 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-blueprint" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M3.5 6.5h6a3.5 3.5 0 1 1 0 7H7M3.5 6.5L6.5 3.5M3.5 6.5l3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button id="btn-redo" class="inline-flex items-center justify-center w-7 h-7 rounded border border-line bg-white text-ink cursor-pointer hover:bg-vellum hover:border-slate-300 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-blueprint" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M12.5 6.5h-6a3.5 3.5 0 1 0 0 7H9M12.5 6.5l-3-3M12.5 6.5l-3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+
+      <!-- Export & New -->
+      <div class="flex items-center gap-1.5 ml-auto">
+        <button id="btn-new-blank" class="inline-flex items-center justify-center h-7 px-2.5 rounded border border-line bg-white text-ink font-medium cursor-pointer whitespace-nowrap hover:bg-vellum hover:border-slate-300 focus-visible:outline-2 focus-visible:outline-blueprint" title="Start a new blank floorplan">New blank</button>
+        <button id="btn-download-svg" class="inline-flex items-center justify-center h-7 px-2.5 rounded border border-line bg-white text-ink font-medium cursor-pointer whitespace-nowrap hover:bg-vellum hover:border-slate-300 focus-visible:outline-2 focus-visible:outline-blueprint" title="Download architectural sheet as SVG">SVG</button>
+        <button id="btn-download-png" class="inline-flex items-center gap-1.5 h-7 px-3 rounded border border-blueprint bg-blueprint text-white font-medium cursor-pointer whitespace-nowrap hover:bg-[#154E85] focus-visible:outline-2 focus-visible:outline-blueprint" title="Download high-resolution PNG">
+          Download PNG
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Drafting Workspace -->
+    <div class="flex flex-1 min-h-0 overflow-hidden max-md:flex-col">
+      <!-- Orthographic Multi-View Drawing Sheet -->
+      <main id="sheet-grid" class="flex-1 min-w-0 min-h-0 p-2.5 grid grid-cols-[minmax(320px,1fr)_260px] grid-rows-[minmax(240px,1fr)_220px] max-lg:grid-cols-[minmax(240px,1fr)_210px] max-lg:grid-rows-[minmax(220px,1fr)_185px] gap-2.5 bg-desk" aria-label="Architectural drafting sheet">
+        <!-- Top-Left: Plan View -->
+        <section class="flex flex-col bg-vellum border-[1.5px] border-ink rounded-[2px] min-w-0 min-h-0 overflow-hidden relative" aria-label="Plan view">
+          <div class="flex items-center gap-2 px-2.5 py-1 bg-white/95 border-b border-line shrink-0 min-h-[29px]">
+            <span class="font-semibold text-xs text-ink whitespace-nowrap">Plan view (Top)</span>
+            <span id="plan-hint" class="text-[11.5px] text-muted whitespace-nowrap overflow-hidden text-ellipsis max-lg:hidden">Drag empty space to draw · drag room to move · Alt bypasses snap</span>
+            <span id="zoom-readout" class="ml-auto font-mono text-[11px] text-muted tabular-nums" aria-label="Zoom level">100%</span>
+          </div>
+          <svg id="plan-svg" class="flex-1 w-full h-full block select-none touch-none cursor-crosshair" data-testid="plan-svg"></svg>
+        </section>
+
+        <!-- Top-Right: Side Elevation (aligned 1:1 with Plan Y by default) -->
+        <section id="side-pane" class="flex flex-col bg-vellum border-[1.5px] border-ink rounded-[2px] min-w-0 min-h-0 overflow-hidden relative" aria-label="Side elevation">
+          <div class="flex items-center gap-2 px-2.5 py-1 bg-white/95 border-b border-line shrink-0 min-h-[29px]">
+            <span id="side-title" class="font-semibold text-xs text-ink whitespace-nowrap">East elevation</span>
+            <div class="ml-auto flex items-center gap-1">
+              <button id="btn-side-dir" class="px-1.5 py-0.5 rounded-[3px] border border-line bg-white text-ink text-[11px] font-medium cursor-pointer hover:bg-vellum hover:border-slate-300" title="Flip between East and West elevation">E / W</button>
+              <button id="btn-side-mode" class="px-1.5 py-0.5 rounded-[3px] border border-line bg-white text-ink text-[11px] font-medium cursor-pointer hover:bg-vellum hover:border-slate-300" title="Toggle between Plan-aligned projection and Upright view">Aligned</button>
+            </div>
+          </div>
+          <svg id="side-svg" class="flex-1 w-full h-full block select-none touch-none" data-testid="side-svg"></svg>
+        </section>
+
+        <!-- Bottom-Left: Front Elevation (aligned 1:1 with Plan X) -->
+        <section id="front-pane" class="flex flex-col bg-vellum border-[1.5px] border-ink rounded-[2px] min-w-0 min-h-0 overflow-hidden relative" aria-label="Front elevation">
+          <div class="flex items-center gap-2 px-2.5 py-1 bg-white/95 border-b border-line shrink-0 min-h-[29px]">
+            <span id="front-title" class="font-semibold text-xs text-ink whitespace-nowrap">South elevation</span>
+            <span class="text-[11.5px] text-muted whitespace-nowrap overflow-hidden text-ellipsis max-lg:hidden">Drag top edge to change wall height (default 8' 0")</span>
+            <div class="ml-auto flex items-center gap-1">
+              <button id="btn-front-dir" class="px-1.5 py-0.5 rounded-[3px] border border-line bg-white text-ink text-[11px] font-medium cursor-pointer hover:bg-vellum hover:border-slate-300" title="Flip between South and North elevation">S / N</button>
+            </div>
+          </div>
+          <svg id="front-svg" class="flex-1 w-full h-full block select-none touch-none" data-testid="front-svg"></svg>
+        </section>
+
+        <!-- Bottom-Right: Live Architectural Title Block & Calculated Metrics -->
+        <section id="titleblock-pane" class="flex flex-col justify-between bg-white border-[1.5px] border-ink rounded-[2px] min-w-0 min-h-0 overflow-hidden" aria-label="Drawing summary">
+          <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-ink text-white">
+            <span id="tb-project-name" class="font-semibold text-[12.5px] whitespace-nowrap overflow-hidden text-ellipsis">Studio floorplan</span>
+            <span id="tb-saved-indicator" class="font-mono text-[10px] text-[#9FD0FF] shrink-0">Saved SVG</span>
+          </div>
+          <div class="grid grid-cols-2 flex-1">
+            <div class="flex flex-col justify-center px-2.5 py-2 border-r border-b border-line">
+              <span class="text-[11px] text-muted">Total area</span>
+              <strong id="metric-total-area" class="font-mono text-sm font-semibold text-ink tabular-nums mt-0.5" data-testid="metric-total-area">0 sq ft</strong>
+            </div>
+            <div class="flex flex-col justify-center px-2.5 py-2 border-b border-line">
+              <span class="text-[11px] text-muted">Exterior perimeter</span>
+              <strong id="metric-total-perimeter" class="font-mono text-sm font-semibold text-ink tabular-nums mt-0.5" data-testid="metric-total-perimeter">0' 0"</strong>
+            </div>
+            <div class="flex flex-col justify-center px-2.5 py-2 border-r border-b border-line">
+              <span class="text-[11px] text-muted">Overall footprint</span>
+              <strong id="metric-overall-bounds" class="font-mono text-sm font-semibold text-ink tabular-nums mt-0.5" data-testid="metric-overall-bounds">—</strong>
+            </div>
+            <div class="flex flex-col justify-center px-2.5 py-2 border-b border-line">
+              <span class="text-[11px] text-muted">Rooms</span>
+              <strong id="metric-room-count" class="font-mono text-sm font-semibold text-ink tabular-nums mt-0.5" data-testid="metric-room-count">0</strong>
+            </div>
+          </div>
+          <div id="metric-overlap-note" class="px-2.5 py-1 text-[11px] text-blueprint bg-blueprint-soft border-b border-line hidden">
+            Net footprint excludes overlapping area
+          </div>
+          <div class="flex items-center justify-between px-2.5 py-1.5 font-mono text-[10.5px] text-muted bg-vellum">
+            <span id="tb-wall-default">Default wall 8' 0"</span>
+            <span id="tb-storage-info">Local SVG ready</span>
+          </div>
+        </section>
+      </main>
+
+      <!-- Right Inspector & Saved Plans Sidebar -->
+      <aside class="w-72 max-lg:w-62 max-md:w-full shrink-0 bg-white border-l border-line max-md:border-l-0 max-md:border-t flex flex-col overflow-y-auto" aria-label="Room inspector and saved drawings">
+        <div class="p-3.5 border-b border-line" id="room-inspector-section">
+          <div class="flex items-center justify-between mb-2.5">
+            <h2 class="m-0 text-[13px] font-semibold text-ink">Selected room</h2>
+            <div class="flex gap-1 hidden" id="room-actions">
+              <button id="btn-dup-room" class="px-1.5 py-0.5 rounded-[3px] border border-line bg-white text-ink text-[11px] font-medium cursor-pointer hover:bg-vellum hover:border-slate-300" title="Duplicate room (Ctrl+D)">Duplicate</button>
+              <button id="btn-del-room" class="px-1.5 py-0.5 rounded-[3px] border border-line bg-white text-coral text-[11px] font-medium cursor-pointer hover:bg-red-50 hover:border-coral" title="Delete room (Delete)">Delete</button>
+            </div>
+          </div>
+
+          <div id="no-selection-state">
+            <p class="m-0 mb-3 text-muted text-[12.5px]">Drag anywhere on the plan to sketch a new room, or click an existing room to inspect and edit its exact dimensions.</p>
+            <div class="flex items-center justify-between gap-2">
+              <label for="default-wall-input" class="text-xs text-muted">Default wall height</label>
+              <input id="default-wall-input" type="text" class="w-24 h-7.5 px-2 rounded border border-line bg-vellum text-ink font-mono text-[12.5px] tabular-nums focus:bg-white focus:border-blueprint focus:outline-none aria-[invalid=true]:border-coral aria-[invalid=true]:bg-red-50" value="8' 0"" />
+            </div>
+          </div>
+
+          <form id="room-form" class="flex flex-col gap-2.5 hidden">
+            <div class="flex flex-col gap-1">
+              <label for="room-name" class="text-[11.5px] text-muted">Label</label>
+              <input id="room-name" type="text" class="w-full h-7.5 px-2 rounded border border-line bg-vellum text-ink focus:bg-white focus:border-blueprint focus:outline-none" />
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div class="flex flex-col gap-1">
+                <label for="room-width" class="text-[11.5px] text-muted">Width (X)</label>
+                <input id="room-width" type="text" class="w-full h-7.5 px-2 rounded border border-line bg-vellum text-ink font-mono text-[12.5px] tabular-nums focus:bg-white focus:border-blueprint focus:outline-none aria-[invalid=true]:border-coral aria-[invalid=true]:bg-red-50" data-testid="input-room-width" />
+              </div>
+              <div class="flex flex-col gap-1">
+                <label for="room-depth" class="text-[11.5px] text-muted">Depth (Y)</label>
+                <input id="room-depth" type="text" class="w-full h-7.5 px-2 rounded border border-line bg-vellum text-ink font-mono text-[12.5px] tabular-nums focus:bg-white focus:border-blueprint focus:outline-none aria-[invalid=true]:border-coral aria-[invalid=true]:bg-red-50" data-testid="input-room-depth" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div class="flex flex-col gap-1">
+                <label for="room-height" class="text-[11.5px] text-muted">Wall height (Z)</label>
+                <input id="room-height" type="text" class="w-full h-7.5 px-2 rounded border border-line bg-vellum text-ink font-mono text-[12.5px] tabular-nums focus:bg-white focus:border-blueprint focus:outline-none aria-[invalid=true]:border-coral aria-[invalid=true]:bg-red-50" data-testid="input-room-height" />
+              </div>
+              <div class="flex flex-col gap-1">
+                <label for="room-basez" class="text-[11.5px] text-muted">Floor elev</label>
+                <input id="room-basez" type="text" class="w-full h-7.5 px-2 rounded border border-line bg-vellum text-ink font-mono text-[12.5px] tabular-nums focus:bg-white focus:border-blueprint focus:outline-none aria-[invalid=true]:border-coral aria-[invalid=true]:bg-red-50" data-testid="input-room-basez" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div class="flex flex-col gap-1">
+                <label for="room-x" class="text-[11.5px] text-muted">Position X</label>
+                <input id="room-x" type="text" class="w-full h-7.5 px-2 rounded border border-line bg-vellum text-ink font-mono text-[12.5px] tabular-nums focus:bg-white focus:border-blueprint focus:outline-none aria-[invalid=true]:border-coral aria-[invalid=true]:bg-red-50" />
+              </div>
+              <div class="flex flex-col gap-1">
+                <label for="room-y" class="text-[11.5px] text-muted">Position Y</label>
+                <input id="room-y" type="text" class="w-full h-7.5 px-2 rounded border border-line bg-vellum text-ink font-mono text-[12.5px] tabular-nums focus:bg-white focus:border-blueprint focus:outline-none aria-[invalid=true]:border-coral aria-[invalid=true]:bg-red-50" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 px-2.5 py-2 bg-vellum border border-line rounded">
+              <div>
+                <span class="block text-[11px] text-muted">Area</span>
+                <strong id="room-calc-area" class="font-mono text-[13px] font-semibold text-blueprint tabular-nums" data-testid="room-calc-area">—</strong>
+              </div>
+              <div>
+                <span class="block text-[11px] text-muted">Perimeter</span>
+                <strong id="room-calc-perim" class="font-mono text-[13px] font-semibold text-blueprint tabular-nums" data-testid="room-calc-perim">—</strong>
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-1">
+              <label class="text-[11.5px] text-muted">Wash tint</label>
+              <div id="tint-swatches" class="flex gap-1.5 pt-0.5" role="radiogroup" aria-label="Room color wash"></div>
+            </div>
+          </form>
+        </div>
+
+        <!-- Room List -->
+        <div class="p-3.5 border-b border-line">
+          <div class="flex items-center justify-between mb-2.5">
+            <h2 class="m-0 text-[13px] font-semibold text-ink">Rooms on sheet</h2>
+            <span id="room-list-summary" class="font-mono text-[11.5px] text-muted">0</span>
+          </div>
+          <ul id="room-list" class="list-none m-0 p-0 flex flex-col gap-1" data-testid="room-list"></ul>
+        </div>
+
+        <!-- Saved Plans in localStorage -->
+        <div class="p-3.5">
+          <div class="flex items-center justify-between mb-2.5">
+            <h2 class="m-0 text-[13px] font-semibold text-ink">Saved in browser</h2>
+            <button id="btn-save-copy" class="px-1.5 py-0.5 rounded-[3px] border border-line bg-white text-ink text-[11px] font-medium cursor-pointer hover:bg-vellum hover:border-slate-300" title="Save a duplicate copy of this plan">Save copy</button>
+          </div>
+          <ul id="saved-list" class="list-none m-0 p-0 flex flex-col gap-1" data-testid="saved-list"></ul>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Subtle toast notification -->
+    <div id="toast" class="fixed bottom-4 left-1/2 -translate-x-1/2 bg-ink text-white px-3.5 py-1.5 rounded-md text-[12.5px] font-medium shadow-lg z-50 hidden" role="status" aria-live="polite"></div>
+  </div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
