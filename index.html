@@ -103,96 +103,100 @@
 
     <!-- Main Drafting Workspace -->
     <div class="flex flex-1 min-h-0 overflow-hidden max-md:flex-col">
-      <!-- Orthographic Multi-View Drawing Sheet: Plan full-width on top, 2 upright elevations side-by-side below, title strip at bottom -->
-      <main id="sheet-grid" class="flex-1 min-w-0 min-h-0 p-2.5 grid grid-cols-2 grid-rows-[minmax(260px,1fr)_225px_auto] max-lg:grid-rows-[minmax(220px,1fr)_190px_auto] gap-2.5 bg-desk" aria-label="Architectural drafting sheet">
-        <!-- Top Row (Full Width): Plan View -->
-        <section id="plan-pane" class="col-span-2 flex flex-col bg-vellum border-[1.5px] border-ink rounded-[2px] min-w-0 min-h-0 overflow-hidden relative" aria-label="Plan view">
-          <div class="flex items-center gap-2 px-2.5 py-1 bg-white/95 border-b border-line shrink-0 min-h-[29px]">
-            <span id="plan-title" class="font-semibold text-xs text-ink whitespace-nowrap">Plan view (Top)</span>
-            <span id="plan-hint" class="text-[11.5px] text-muted whitespace-nowrap overflow-hidden text-ellipsis max-lg:hidden">Drag empty space to draw · drag room to move · right-click to pan · Alt bypasses snap</span>
-            <span id="zoom-readout" class="ml-auto font-mono text-[11px] text-muted tabular-nums" aria-label="Zoom level">100%</span>
-          </div>
-          <svg id="plan-svg" class="flex-1 w-full h-full block select-none touch-none cursor-crosshair" data-testid="plan-svg">
-            <g data-layer="grid" pointer-events="none"></g>
-            <g data-layer="content"></g>
-            <g data-layer="overlay" pointer-events="none"></g>
-          </svg>
-          <input
-            id="inline-room-label"
-            data-testid="inline-room-label"
-            type="text"
-            aria-label="Room label"
-            placeholder="Room name"
-            class="hidden absolute z-20 -translate-x-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-white/90 border border-blueprint/70 text-center font-sans text-[12.5px] font-semibold text-ink caret-blueprint shadow-xs focus:outline-none focus:ring-2 focus:ring-blueprint/30"
-          />
-        </section>
-
-        <!-- Bottom-Left: Front / Rear Elevation (South or North) -->
-        <section id="front-pane" class="flex flex-col bg-vellum border-[1.5px] border-ink rounded-[2px] min-w-0 min-h-0 overflow-hidden relative" aria-label="Front or rear elevation">
-          <div class="flex items-center gap-2 px-2.5 py-1 bg-white/95 border-b border-line shrink-0 min-h-[29px]">
-            <span id="front-title" class="font-semibold text-xs text-ink whitespace-nowrap">South elevation</span>
-            <span id="front-hint" class="text-[11px] text-muted whitespace-nowrap overflow-hidden text-ellipsis max-xl:hidden">Drag top edge to change wall height (default 8' 0")</span>
-            <div class="ml-auto flex items-center gap-0.5 p-0.5 rounded bg-desk" role="group" aria-label="Front or rear elevation">
-              <button id="btn-elev-south" class="px-1.5 py-0.5 rounded-[3px] text-[11px] font-medium cursor-pointer bg-white text-ink shadow-xs" data-front-dir="south" title="Show South elevation">South</button>
-              <button id="btn-elev-north" class="px-1.5 py-0.5 rounded-[3px] text-[11px] font-medium cursor-pointer bg-transparent text-muted hover:text-ink" data-front-dir="north" title="Show North elevation">North</button>
+      <!-- Orthographic Multi-View Drawing Sheet: Row 1 = Plan + Stats/Title Block on right; Row 2 = 2 upright elevations side-by-side -->
+      <main id="sheet-grid" class="flex-1 min-w-0 min-h-0 p-2.5 grid grid-rows-[minmax(220px,1fr)_minmax(175px,33%)] gap-2.5 bg-desk" aria-label="Architectural drafting sheet">
+        <!-- Top Row: Plan View (left) + Architectural Title Block & Stats (right) -->
+        <div class="grid grid-cols-[minmax(320px,1fr)_224px] max-lg:grid-cols-[minmax(240px,1fr)_196px] gap-2.5 min-w-0 min-h-0">
+          <!-- Plan View -->
+          <section id="plan-pane" class="flex flex-col bg-vellum border-[1.5px] border-ink rounded-[2px] min-w-0 min-h-0 overflow-hidden relative" aria-label="Plan view">
+            <div class="flex items-center gap-2 px-2.5 py-1 bg-white/95 border-b border-line shrink-0 min-h-[29px]">
+              <span id="plan-title" class="font-semibold text-xs text-ink whitespace-nowrap">Plan view (Top)</span>
+              <span id="plan-hint" class="text-[11.5px] text-muted whitespace-nowrap overflow-hidden text-ellipsis max-xl:hidden">Drag empty space to draw · drag room to move · right-click to pan · Alt bypasses snap</span>
+              <span id="zoom-readout" class="ml-auto font-mono text-[11px] text-muted tabular-nums" aria-label="Zoom level">100%</span>
             </div>
-          </div>
-          <svg id="front-svg" class="flex-1 w-full h-full block select-none touch-none" data-testid="front-svg">
-            <g data-layer="grid" pointer-events="none"></g>
-            <g data-layer="content"></g>
-            <g data-layer="overlay" pointer-events="none"></g>
-          </svg>
-        </section>
+            <svg id="plan-svg" class="flex-1 w-full h-full block select-none touch-none cursor-crosshair" data-testid="plan-svg">
+              <g data-layer="grid" pointer-events="none"></g>
+              <g data-layer="content"></g>
+              <g data-layer="overlay" pointer-events="none"></g>
+            </svg>
+            <input
+              id="inline-room-label"
+              data-testid="inline-room-label"
+              type="text"
+              aria-label="Room label"
+              placeholder="Room name"
+              class="hidden absolute z-20 -translate-x-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-white/90 border border-blueprint/70 text-center font-sans text-[12.5px] font-semibold text-ink caret-blueprint shadow-xs focus:outline-none focus:ring-2 focus:ring-blueprint/30"
+            />
+          </section>
 
-        <!-- Bottom-Right: Side Elevation (East or West, upright by default) -->
-        <section id="side-pane" class="flex flex-col bg-vellum border-[1.5px] border-ink rounded-[2px] min-w-0 min-h-0 overflow-hidden relative" aria-label="Side elevation">
-          <div class="flex items-center gap-2 px-2.5 py-1 bg-white/95 border-b border-line shrink-0 min-h-[29px]">
-            <span id="side-title" class="font-semibold text-xs text-ink whitespace-nowrap">East elevation</span>
-            <span class="text-[11px] text-muted whitespace-nowrap overflow-hidden text-ellipsis max-xl:hidden">Upright side view</span>
-            <div class="ml-auto flex items-center gap-0.5 p-0.5 rounded bg-desk" role="group" aria-label="East or west elevation">
-              <button id="btn-elev-east" class="px-1.5 py-0.5 rounded-[3px] text-[11px] font-medium cursor-pointer bg-white text-ink shadow-xs" data-side-dir="east" title="Show East elevation">East</button>
-              <button id="btn-elev-west" class="px-1.5 py-0.5 rounded-[3px] text-[11px] font-medium cursor-pointer bg-transparent text-muted hover:text-ink" data-side-dir="west" title="Show West elevation">West</button>
+          <!-- Right of Plan: Live Architectural Title Block & Calculated Metrics -->
+          <section id="titleblock-pane" class="flex flex-col bg-white border-[1.5px] border-ink rounded-[2px] min-w-0 min-h-0 overflow-hidden" aria-label="Drawing summary">
+            <div class="flex items-center justify-between gap-2 px-3 py-2 bg-ink text-white shrink-0">
+              <span id="tb-project-name" class="font-semibold text-[12.5px] truncate">Studio floorplan</span>
+              <span id="tb-saved-indicator" class="font-mono text-[10px] text-[#9FD0FF] shrink-0">Saved SVG</span>
             </div>
-          </div>
-          <svg id="side-svg" class="flex-1 w-full h-full block select-none touch-none" data-testid="side-svg">
-            <g data-layer="grid" pointer-events="none"></g>
-            <g data-layer="content"></g>
-            <g data-layer="overlay" pointer-events="none"></g>
-          </svg>
-        </section>
-
-        <!-- Bottom Strip: Live Architectural Title Block & Calculated Metrics -->
-        <section id="titleblock-pane" class="col-span-2 flex items-stretch bg-white border-[1.5px] border-ink rounded-[2px] min-w-0 overflow-hidden" aria-label="Drawing summary">
-          <div class="flex flex-col justify-center px-3 py-1.5 bg-ink text-white min-w-[155px] max-w-[220px] shrink-0">
-            <span id="tb-project-name" class="font-semibold text-[12.5px] truncate">Studio floorplan</span>
-            <span id="tb-saved-indicator" class="font-mono text-[10px] text-[#9FD0FF]">Saved SVG</span>
-          </div>
-          <div class="grid grid-cols-4 flex-1 min-w-0">
-            <div class="flex flex-col justify-center px-3 py-1.5 border-r border-line min-w-0">
-              <span class="text-[10.5px] text-muted">Total area</span>
-              <div class="flex items-baseline gap-2 flex-wrap">
-                <strong id="metric-total-area" class="font-mono text-[13.5px] font-semibold text-ink tabular-nums" data-testid="metric-total-area">0 sq ft</strong>
-                <span id="metric-area-breakdown" class="font-mono text-[10px] text-muted tabular-nums hidden" data-testid="metric-area-breakdown"></span>
+            <div class="flex flex-col flex-1 min-h-0 divide-y divide-line overflow-y-auto">
+              <div class="flex flex-col justify-center px-3 py-2.5 flex-1">
+                <span class="text-[11px] text-muted">Total area</span>
+                <strong id="metric-total-area" class="font-mono text-lg font-semibold text-ink tabular-nums leading-snug mt-0.5" data-testid="metric-total-area">0 sq ft</strong>
+                <span id="metric-area-breakdown" class="font-mono text-[10.5px] text-blueprint tabular-nums mt-0.5 hidden" data-testid="metric-area-breakdown"></span>
+              </div>
+              <div class="flex flex-col justify-center px-3 py-2.5 flex-1">
+                <span class="text-[11px] text-muted">Exterior perimeter</span>
+                <strong id="metric-total-perimeter" class="font-mono text-[15px] font-semibold text-ink tabular-nums mt-0.5" data-testid="metric-total-perimeter">0' 0"</strong>
+              </div>
+              <div class="flex flex-col justify-center px-3 py-2.5 flex-1">
+                <span class="text-[11px] text-muted">Overall footprint</span>
+                <strong id="metric-overall-bounds" class="font-mono text-[15px] font-semibold text-ink tabular-nums mt-0.5" data-testid="metric-overall-bounds">—</strong>
+              </div>
+              <div class="flex items-center justify-between px-3 py-2.5">
+                <span class="text-[11px] text-muted">Rooms</span>
+                <strong id="metric-room-count" class="font-mono text-[15px] font-semibold text-ink tabular-nums" data-testid="metric-room-count">0</strong>
               </div>
             </div>
-            <div class="flex flex-col justify-center px-3 py-1.5 border-r border-line min-w-0">
-              <span class="text-[10.5px] text-muted">Exterior perimeter</span>
-              <strong id="metric-total-perimeter" class="font-mono text-[13.5px] font-semibold text-ink tabular-nums" data-testid="metric-total-perimeter">0' 0"</strong>
+            <div class="flex items-center justify-between gap-2 px-3 py-1.5 font-mono text-[10.5px] text-muted bg-vellum border-t border-line shrink-0">
+              <span id="tb-wall-default" class="truncate">Default wall 8' 0"</span>
+              <span id="tb-storage-info" class="shrink-0">Local SVG</span>
             </div>
-            <div class="flex flex-col justify-center px-3 py-1.5 border-r border-line min-w-0">
-              <span class="text-[10.5px] text-muted">Overall footprint</span>
-              <strong id="metric-overall-bounds" class="font-mono text-[13.5px] font-semibold text-ink tabular-nums" data-testid="metric-overall-bounds">—</strong>
+          </section>
+        </div>
+
+        <!-- Bottom Row: 2 Upright Elevations Side-by-Side (South/North + East/West) -->
+        <div id="elevations-row" class="grid grid-cols-2 gap-2.5 min-w-0 min-h-0">
+          <!-- Bottom-Left: Front / Rear Elevation (South or North) -->
+          <section id="front-pane" class="flex flex-col bg-vellum border-[1.5px] border-ink rounded-[2px] min-w-0 min-h-0 overflow-hidden relative" aria-label="Front or rear elevation">
+            <div class="flex items-center gap-2 px-2.5 py-1 bg-white/95 border-b border-line shrink-0 min-h-[29px]">
+              <span id="front-title" class="font-semibold text-xs text-ink whitespace-nowrap">South elevation</span>
+              <span id="front-hint" class="text-[11px] text-muted whitespace-nowrap overflow-hidden text-ellipsis max-xl:hidden">Drag top edge to change wall height (default 8' 0")</span>
+              <div class="ml-auto flex items-center gap-0.5 p-0.5 rounded bg-desk" role="group" aria-label="Front or rear elevation">
+                <button id="btn-elev-south" class="px-1.5 py-0.5 rounded-[3px] text-[11px] font-medium cursor-pointer bg-white text-ink shadow-xs" data-front-dir="south" title="Show South elevation">South</button>
+                <button id="btn-elev-north" class="px-1.5 py-0.5 rounded-[3px] text-[11px] font-medium cursor-pointer bg-transparent text-muted hover:text-ink" data-front-dir="north" title="Show North elevation">North</button>
+              </div>
             </div>
-            <div class="flex flex-col justify-center px-3 py-1.5 border-r border-line min-w-0">
-              <span class="text-[10.5px] text-muted">Rooms</span>
-              <strong id="metric-room-count" class="font-mono text-[13.5px] font-semibold text-ink tabular-nums" data-testid="metric-room-count">0</strong>
+            <svg id="front-svg" class="flex-1 w-full h-full block select-none touch-none" data-testid="front-svg">
+              <g data-layer="grid" pointer-events="none"></g>
+              <g data-layer="content"></g>
+              <g data-layer="overlay" pointer-events="none"></g>
+            </svg>
+          </section>
+
+          <!-- Bottom-Right: Side Elevation (East or West, upright) -->
+          <section id="side-pane" class="flex flex-col bg-vellum border-[1.5px] border-ink rounded-[2px] min-w-0 min-h-0 overflow-hidden relative" aria-label="Side elevation">
+            <div class="flex items-center gap-2 px-2.5 py-1 bg-white/95 border-b border-line shrink-0 min-h-[29px]">
+              <span id="side-title" class="font-semibold text-xs text-ink whitespace-nowrap">East elevation</span>
+              <span class="text-[11px] text-muted whitespace-nowrap overflow-hidden text-ellipsis max-xl:hidden">Upright side view</span>
+              <div class="ml-auto flex items-center gap-0.5 p-0.5 rounded bg-desk" role="group" aria-label="East or west elevation">
+                <button id="btn-elev-east" class="px-1.5 py-0.5 rounded-[3px] text-[11px] font-medium cursor-pointer bg-white text-ink shadow-xs" data-side-dir="east" title="Show East elevation">East</button>
+                <button id="btn-elev-west" class="px-1.5 py-0.5 rounded-[3px] text-[11px] font-medium cursor-pointer bg-transparent text-muted hover:text-ink" data-side-dir="west" title="Show West elevation">West</button>
+              </div>
             </div>
-          </div>
-          <div class="flex flex-col justify-center items-end px-3 py-1.5 font-mono text-[10.5px] text-muted bg-vellum shrink-0">
-            <span id="tb-wall-default">Default wall 8' 0"</span>
-            <span id="tb-storage-info">Local SVG ready</span>
-          </div>
-        </section>
+            <svg id="side-svg" class="flex-1 w-full h-full block select-none touch-none" data-testid="side-svg">
+              <g data-layer="grid" pointer-events="none"></g>
+              <g data-layer="content"></g>
+              <g data-layer="overlay" pointer-events="none"></g>
+            </svg>
+          </section>
+        </div>
       </main>
 
       <!-- Right Inspector & Saved Plans Sidebar -->

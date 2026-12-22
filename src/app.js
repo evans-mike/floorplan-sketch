@@ -93,6 +93,7 @@ const el = {
   btnDownloadPng: document.getElementById('btn-download-png'),
 
   sheetGrid: document.getElementById('sheet-grid'),
+  elevationsRow: document.getElementById('elevations-row'),
   sidePane: document.getElementById('side-pane'),
   frontPane: document.getElementById('front-pane'),
   titleblockPane: document.getElementById('titleblock-pane'),

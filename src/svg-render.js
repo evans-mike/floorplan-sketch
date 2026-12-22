@@ -1017,17 +1017,18 @@ export function buildStandaloneSheetSvg(project, options = {}) {
   const story2Metrics = computePlanMetrics(story2Rooms);
   const combinedAreaMm2 = story1Metrics.netAreaMm2 + story2Metrics.netAreaMm2;
 
-  // Sheet layout: full-width Plan on top, 2 upright elevations side-by-side below, title block strip at bottom
+  // Sheet layout: Top row = Plan (left) + vertical Title Block (right); Bottom row = 2 upright elevations side-by-side
   const sheetPad = 24;
   const gap = 14;
-  const planW = 1120;
+  const fullW = 1140;
+  const tbW = 246;
+  const planW = fullW - tbW - gap;
   const planH = showElevations ? 560 : 720;
-  const elevW = (planW - gap) / 2;
+  const elevW = (fullW - gap) / 2;
   const elevH = showElevations ? 245 : 0;
-  const titleH = 74;
 
-  const totalW = sheetPad * 2 + planW;
-  const totalH = sheetPad * 2 + planH + (showElevations ? gap + elevH : 0) + gap + titleH;
+  const totalW = sheetPad * 2 + fullW;
+  const totalH = sheetPad * 2 + planH + (showElevations ? gap + elevH : 0);
 
   // Plan scale
   const dimMargin = 74;
@@ -1111,34 +1112,38 @@ export function buildStandaloneSheetSvg(project, options = {}) {
     day: 'numeric',
   });
 
-  const tbY = sheetPad + planH + (showElevations ? gap + elevH : 0) + gap;
+  const tbX = sheetPad + planW + gap;
   const storyNote =
     story2Rooms.length > 0
       ? `1F ${fmtAreaFromMm2(story1Metrics.netAreaMm2, unitSystem)} · 2F ${fmtAreaFromMm2(story2Metrics.netAreaMm2, unitSystem)}`
-      : `${unitSystem === 'imperial' ? 'Feet / inches' : 'Metric (m)'} · default wall ${formatLength(project.defaultWallHeightMm || 8 * MM_PER_FOOT, unitSystem, { compact: true })}`;
+      : `${unitSystem === 'imperial' ? 'Feet / inches' : 'Metric (m)'}`;
 
-  const titleBlockSvg = `<g transform="translate(${sheetPad}, ${tbY})">
-    <rect width="${planW}" height="${titleH}" fill="#FFFFFF" stroke="#132233" stroke-width="1.5"/>
-    <rect width="230" height="${titleH}" fill="#132233"/>
-    <text x="16" y="31" fill="#FFFFFF" font-family="'IBM Plex Sans', sans-serif" font-size="14" font-weight="600">${escapeXml(project.name || 'Untitled plan')}</text>
-    <text x="16" y="52" fill="#9FD0FF" font-family="'IBM Plex Mono', monospace" font-size="10.5">${escapeXml(dateStr)} · Footprint</text>
+  const titleBlockSvg = `<g transform="translate(${tbX}, ${sheetPad})">
+    <rect width="${tbW}" height="${planH}" fill="#FFFFFF" stroke="#132233" stroke-width="1.5"/>
+    <rect width="${tbW}" height="46" fill="#132233"/>
+    <text x="16" y="22" fill="#FFFFFF" font-family="'IBM Plex Sans', sans-serif" font-size="13.5" font-weight="600">${escapeXml(project.name || 'Untitled plan')}</text>
+    <text x="16" y="38" fill="#9FD0FF" font-family="'IBM Plex Mono', monospace" font-size="10">${escapeXml(dateStr)} · Footprint</text>
 
-    <line x1="450" y1="0" x2="450" y2="${titleH}" stroke="#D5DFE9" stroke-width="1"/>
-    <line x1="670" y1="0" x2="670" y2="${titleH}" stroke="#D5DFE9" stroke-width="1"/>
-    <line x1="890" y1="0" x2="890" y2="${titleH}" stroke="#D5DFE9" stroke-width="1"/>
+    <line x1="0" y1="146" x2="${tbW}" y2="146" stroke="#D5DFE9" stroke-width="1"/>
+    <line x1="0" y1="242" x2="${tbW}" y2="242" stroke="#D5DFE9" stroke-width="1"/>
+    <line x1="0" y1="338" x2="${tbW}" y2="338" stroke="#D5DFE9" stroke-width="1"/>
+    <line x1="0" y1="420" x2="${tbW}" y2="420" stroke="#D5DFE9" stroke-width="1"/>
 
-    <text x="248" y="24" fill="#56687A" font-family="'IBM Plex Sans', sans-serif" font-size="10.5">Total area</text>
-    <text x="248" y="45" fill="#132233" font-family="'IBM Plex Mono', monospace" font-size="15" font-weight="600">${escapeXml(areaStr)}</text>
-    <text x="248" y="62" fill="#56687A" font-family="'IBM Plex Mono', monospace" font-size="9.5">${escapeXml(storyNote)}</text>
+    <text x="16" y="74" fill="#56687A" font-family="'IBM Plex Sans', sans-serif" font-size="11">Total area</text>
+    <text x="16" y="104" fill="#132233" font-family="'IBM Plex Mono', monospace" font-size="21" font-weight="600">${escapeXml(areaStr)}</text>
+    <text x="16" y="126" fill="#1B5E9E" font-family="'IBM Plex Mono', monospace" font-size="10.5">${escapeXml(storyNote)}</text>
 
-    <text x="468" y="24" fill="#56687A" font-family="'IBM Plex Sans', sans-serif" font-size="10.5">Exterior perimeter (${activeStory}F)</text>
-    <text x="468" y="48" fill="#132233" font-family="'IBM Plex Mono', monospace" font-size="15" font-weight="600">${escapeXml(perimStr)}</text>
+    <text x="16" y="176" fill="#56687A" font-family="'IBM Plex Sans', sans-serif" font-size="11">Exterior perimeter (${activeStory}F)</text>
+    <text x="16" y="206" fill="#132233" font-family="'IBM Plex Mono', monospace" font-size="18" font-weight="600">${escapeXml(perimStr)}</text>
 
-    <text x="688" y="24" fill="#56687A" font-family="'IBM Plex Sans', sans-serif" font-size="10.5">Overall footprint (${activeStory}F)</text>
-    <text x="688" y="48" fill="#132233" font-family="'IBM Plex Mono', monospace" font-size="14" font-weight="600">${escapeXml(overallStr)}</text>
+    <text x="16" y="272" fill="#56687A" font-family="'IBM Plex Sans', sans-serif" font-size="11">Overall footprint (${activeStory}F)</text>
+    <text x="16" y="302" fill="#132233" font-family="'IBM Plex Mono', monospace" font-size="16" font-weight="600">${escapeXml(overallStr)}</text>
 
-    <text x="908" y="24" fill="#56687A" font-family="'IBM Plex Sans', sans-serif" font-size="10.5">Rooms</text>
-    <text x="908" y="48" fill="#132233" font-family="'IBM Plex Mono', monospace" font-size="15" font-weight="600">${allRooms.length}</text>
+    <text x="16" y="368" fill="#56687A" font-family="'IBM Plex Sans', sans-serif" font-size="11">Rooms</text>
+    <text x="16" y="396" fill="#132233" font-family="'IBM Plex Mono', monospace" font-size="18" font-weight="600">${allRooms.length}</text>
+
+    <text x="16" y="452" fill="#56687A" font-family="'IBM Plex Sans', sans-serif" font-size="10.5">Default wall height</text>
+    <text x="16" y="472" fill="#132233" font-family="'IBM Plex Mono', monospace" font-size="12.5" font-weight="500">${escapeXml(formatLength(project.defaultWallHeightMm || 8 * MM_PER_FOOT, unitSystem))}</text>
   </g>`;
 
   const planTitle =

@@ -56,7 +56,12 @@ test.describe('Footprint floorplan & elevation sketcher', () => {
     expect(storedSvg).toContain('East elevation');
     expect(storedSvg).toContain('552 sq ft');
 
-    // Verify East elevation sits horizontally next to South elevation (same row, right of South)
+    // Verify Title Block sits to the right of Plan (top row) and East elevation sits beside South (bottom row)
+    const planBox = await page.locator('#plan-pane').boundingBox();
+    const tbBox = await page.locator('#titleblock-pane').boundingBox();
+    expect(Math.abs(planBox.y - tbBox.y)).toBeLessThan(4);
+    expect(tbBox.x).toBeGreaterThan(planBox.x + planBox.width - 2);
+
     const frontBox = await page.locator('#front-pane').boundingBox();
     const sideBox = await page.locator('#side-pane').boundingBox();
     expect(Math.abs(frontBox.y - sideBox.y)).toBeLessThan(4);

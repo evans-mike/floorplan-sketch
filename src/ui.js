@@ -355,9 +355,8 @@ export function updateToolbarState(ctx) {
   setToggleActive(el.toggleElevations, app.showElevations);
   el.toggleElevations.setAttribute('aria-pressed', String(app.showElevations));
 
-  el.sidePane.classList.toggle('hidden', !app.showElevations);
-  el.frontPane.classList.toggle('hidden', !app.showElevations);
-  el.sheetGrid.classList.toggle('grid-rows-[minmax(260px,1fr)_auto]!', !app.showElevations);
+  el.elevationsRow.classList.toggle('hidden', !app.showElevations);
+  el.sheetGrid.classList.toggle('grid-rows-1!', !app.showElevations);
 
   setToggleActive(el.togglePerimeter, app.showPerimeterDims);
   el.togglePerimeter.setAttribute('aria-pressed', String(app.showPerimeterDims));
