@@ -417,8 +417,9 @@ export function attachCanvasInteractions(ctx) {
     const rect = el.frontSvg.getBoundingClientRect();
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;
-    const worldX = (sx - app.camera.panX) / app.camera.pxPerMm;
-    const worldZ = (ctx.getGroundYFront() - sy) / app.camera.pxPerMm;
+    const elev = ctx.getElevationLayout();
+    const worldX = (sx - elev.frontPanX) / elev.pxPerMm;
+    const worldZ = (elev.groundY - sy) / elev.pxPerMm;
 
     if (action === 'elev-resize') {
       app.drag = {
@@ -428,6 +429,7 @@ export function attachCanvasInteractions(ctx) {
         orig: { ...room },
         startX: worldX,
         startZ: worldZ,
+        elev,
         hasMoved: false,
         snapshot: structuredClone(app.project.rooms),
       };
@@ -437,6 +439,7 @@ export function attachCanvasInteractions(ctx) {
         roomId: room.id,
         orig: { ...room },
         startX: worldX,
+        elev,
         hasMoved: false,
         snapshot: structuredClone(app.project.rooms),
       };
@@ -462,13 +465,19 @@ export function attachCanvasInteractions(ctx) {
     const rect = el.frontSvg.getBoundingClientRect();
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;
-    const worldX = (sx - app.camera.panX) / app.camera.pxPerMm;
-    const worldZ = (ctx.getGroundYFront() - sy) / app.camera.pxPerMm;
-    const opts = snapOpts(e);
+    const elev = app.drag.elev;
+    const worldX = (sx - elev.frontPanX) / elev.pxPerMm;
+    const worldZ = (elev.groundY - sy) / elev.pxPerMm;
+    const opts = {
+      thresholdMm: 10 / elev.pxPerMm,
+      gridStepMm: app.snapStepMm,
+      gridEnabled: app.snapEnabled,
+      bypass: e.altKey,
+    };
 
     if (app.drag.type === 'front-move') {
       const dx = worldX - app.drag.startX;
-      if (!app.drag.hasMoved && Math.abs(dx) * app.camera.pxPerMm < 3) return;
+      if (!app.drag.hasMoved && Math.abs(dx) * elev.pxPerMm < 3) return;
       if (!app.drag.hasMoved) {
         app.drag.hasMoved = true;
         app.history.push(app.drag.snapshot);
@@ -584,7 +593,7 @@ export function attachCanvasInteractions(ctx) {
   });
 
   // =========================================================================
-  // SIDE ELEVATION INTERACTION (East/West)
+  // SIDE ELEVATION INTERACTION (East/West — upright side-by-side with South/North)
   // =========================================================================
   el.sideSvg.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
@@ -607,36 +616,19 @@ export function attachCanvasInteractions(ctx) {
     const rect = el.sideSvg.getBoundingClientRect();
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;
-
-    if (app.sideMode === 'upright') {
-      if (action === 'elev-resize') {
-        app.drag = {
-          type: 'side-resize',
-          mode: 'upright',
-          roomId: room.id,
-          handle: target.dataset.handle,
-          orig: { ...room },
-          startSy: sy,
-          hasMoved: false,
-          snapshot: structuredClone(app.project.rooms),
-        };
-      }
-      ctx.renderAll();
-      return;
-    }
-
-    const worldY = (sy - app.camera.panY) / app.camera.pxPerMm;
-    const worldZ = (sx - ctx.getGroundXSide()) / app.camera.pxPerMm;
+    const elev = ctx.getElevationLayout();
+    const worldY = (sx - elev.sidePanU) / elev.pxPerMm;
+    const worldZ = (elev.groundY - sy) / elev.pxPerMm;
 
     if (action === 'elev-resize') {
       app.drag = {
         type: 'side-resize',
-        mode: 'aligned',
         roomId: room.id,
         handle: target.dataset.handle,
         orig: { ...room },
         startY: worldY,
         startZ: worldZ,
+        elev,
         hasMoved: false,
         snapshot: structuredClone(app.project.rooms),
       };
@@ -646,6 +638,7 @@ export function attachCanvasInteractions(ctx) {
         roomId: room.id,
         orig: { ...room },
         startY: worldY,
+        elev,
         hasMoved: false,
         snapshot: structuredClone(app.project.rooms),
       };
@@ -671,34 +664,19 @@ export function attachCanvasInteractions(ctx) {
     const rect = el.sideSvg.getBoundingClientRect();
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;
-    const opts = snapOpts(e);
-
-    if (app.drag.type === 'side-resize' && app.drag.mode === 'upright') {
-      const sideSize = ctx.getSvgSize(el.sideSvg);
-      const bounds = computeBounds(app.project.rooms);
-      const usableW = Math.max(60, sideSize.width - 56);
-      const scale = Math.min(app.camera.pxPerMm, usableW / Math.max(bounds.depth, 3000));
-      const groundY = sideSize.height - 34;
-      const worldZ = (groundY - sy) / scale;
-      const zCands = getElevationZCandidates(app.project.rooms, room.id);
-      const s = snapAxisPoint(worldZ, zCands, opts);
-      const baseZ = app.drag.orig.baseZ || 0;
-      const nextHeight = Math.max(MIN_ROOM_MM, s.value - baseZ);
-      if (Math.abs(nextHeight - room.height) > 0.1 && !app.drag.hasMoved) {
-        app.drag.hasMoved = true;
-        app.history.push(app.drag.snapshot);
-      }
-      room.height = nextHeight;
-      ctx.renderAll();
-      return;
-    }
-
-    const worldY = (sy - app.camera.panY) / app.camera.pxPerMm;
-    const worldZ = (sx - ctx.getGroundXSide()) / app.camera.pxPerMm;
+    const elev = app.drag.elev;
+    const worldY = (sx - elev.sidePanU) / elev.pxPerMm;
+    const worldZ = (elev.groundY - sy) / elev.pxPerMm;
+    const opts = {
+      thresholdMm: 10 / elev.pxPerMm,
+      gridStepMm: app.snapStepMm,
+      gridEnabled: app.snapEnabled,
+      bypass: e.altKey,
+    };
 
     if (app.drag.type === 'side-move') {
       const dy = worldY - app.drag.startY;
-      if (!app.drag.hasMoved && Math.abs(dy) * app.camera.pxPerMm < 3) return;
+      if (!app.drag.hasMoved && Math.abs(dy) * elev.pxPerMm < 3) return;
       if (!app.drag.hasMoved) {
         app.drag.hasMoved = true;
         app.history.push(app.drag.snapshot);

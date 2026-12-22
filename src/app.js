@@ -49,9 +49,8 @@ const app = {
 
   showElevations: true,
   showPerimeterDims: true,
-  frontDirection: 'south',
-  sideDirection: 'east',
-  sideMode: 'aligned',
+  frontDirection: 'south', // 'south' | 'north'
+  sideDirection: 'east',   // 'east' | 'west'
 
   snapEnabled: true,
   snapStepMm: 6 * 25.4, // 6" default in imperial
@@ -107,9 +106,10 @@ const el = {
   frontTitle: document.getElementById('front-title'),
   frontHint: document.getElementById('front-hint'),
   sideTitle: document.getElementById('side-title'),
-  btnFrontDir: document.getElementById('btn-front-dir'),
-  btnSideDir: document.getElementById('btn-side-dir'),
-  btnSideMode: document.getElementById('btn-side-mode'),
+  btnElevSouth: document.getElementById('btn-elev-south'),
+  btnElevNorth: document.getElementById('btn-elev-north'),
+  btnElevEast: document.getElementById('btn-elev-east'),
+  btnElevWest: document.getElementById('btn-elev-west'),
 
   tbProjectName: document.getElementById('tb-project-name'),
   tbSavedIndicator: document.getElementById('tb-saved-indicator'),
@@ -171,13 +171,39 @@ function getSvgSize(svgEl) {
   };
 }
 
-function getGroundYFront() {
+function getGroundYElev() {
   const { height } = getSvgSize(el.frontSvg);
   return Math.max(48, height - 30);
 }
 
-function getGroundXSide() {
-  return 34;
+/**
+ * Shared vertical scale and centered horizontal pans for the two side-by-side upright elevations
+ * (South/North on left, East/West on right) so ground lines and wall heights align 1:1 horizontally!
+ */
+function getElevationLayout() {
+  const frontSize = getSvgSize(el.frontSvg);
+  const sideSize = getSvgSize(el.sideSvg);
+  const groundY = getGroundYElev();
+  const bounds = computeBounds(app.project.rooms);
+  const minElevZ = hasSecondStory(app.project)
+    ? getStoryBaseZ(app.project, 2) + (app.project.defaultWallHeightMm || 8 * MM_PER_FOOT)
+    : 9 * MM_PER_FOOT;
+  const maxZ = Math.max(bounds.maxZ, minElevZ);
+
+  const pxPerMm = Math.max(
+    0.006,
+    Math.min(
+      app.camera.pxPerMm,
+      Math.max(40, frontSize.width - 88) / Math.max(bounds.width, 3000),
+      Math.max(40, sideSize.width - 88) / Math.max(bounds.depth, 3000),
+      Math.max(40, groundY - 28) / maxZ
+    )
+  );
+
+  const frontPanX = (frontSize.width - bounds.width * pxPerMm) / 2 - bounds.minX * pxPerMm;
+  const sidePanU = (sideSize.width - bounds.depth * pxPerMm) / 2 - bounds.minY * pxPerMm;
+
+  return { frontSize, sideSize, groundY, pxPerMm, frontPanX, sidePanU };
 }
 
 function showToast(msg) {
@@ -303,32 +329,30 @@ function renderOverlays() {
   });
 
   if (app.showElevations) {
-    const frontSize = getSvgSize(el.frontSvg);
+    const elev = getElevationLayout();
     svgLayers.front.overlay.innerHTML = renderFrontOverlayLayer({
       rooms: app.project.rooms,
       view: {
-        panX: app.camera.panX,
-        pxPerMm: app.camera.pxPerMm,
-        width: frontSize.width,
-        height: frontSize.height,
+        panX: elev.frontPanX,
+        pxPerMm: elev.pxPerMm,
+        width: elev.frontSize.width,
+        height: elev.frontSize.height,
       },
-      groundY: getGroundYFront(),
+      groundY: elev.groundY,
       selectedId: app.selectedId,
       hoveredId: app.hoveredId,
       snapGuides: app.snapGuides,
     });
 
-    const sideSize = getSvgSize(el.sideSvg);
     svgLayers.side.overlay.innerHTML = renderSideOverlayLayer({
       rooms: app.project.rooms,
       view: {
-        panY: app.camera.panY,
-        pxPerMm: app.camera.pxPerMm,
-        width: sideSize.width,
-        height: sideSize.height,
+        panU: elev.sidePanU,
+        pxPerMm: elev.pxPerMm,
+        width: elev.sideSize.width,
+        height: elev.sideSize.height,
       },
-      groundOffset: getGroundXSide(),
-      mode: app.sideMode,
+      groundY: elev.groundY,
       selectedId: app.selectedId,
       hoveredId: app.hoveredId,
       snapGuides: app.snapGuides,
@@ -374,22 +398,21 @@ function renderCanvases() {
   });
 
   if (app.showElevations) {
-    const frontSize = getSvgSize(el.frontSvg);
-    const groundY = getGroundYFront();
+    const elev = getElevationLayout();
     const frontView = {
-      panX: app.camera.panX,
-      pxPerMm: app.camera.pxPerMm,
-      width: frontSize.width,
-      height: frontSize.height,
+      panX: elev.frontPanX,
+      pxPerMm: elev.pxPerMm,
+      width: elev.frontSize.width,
+      height: elev.frontSize.height,
     };
-    el.frontSvg.setAttribute('viewBox', `0 0 ${frontSize.width} ${frontSize.height}`);
+    el.frontSvg.setAttribute('viewBox', `0 0 ${elev.frontSize.width} ${elev.frontSize.height}`);
 
-    const frontGridKey = `${frontView.panX.toFixed(1)}|${frontView.pxPerMm.toFixed(5)}|${frontSize.width}|${frontSize.height}|${groundY}|${app.project.unitSystem}|${story2BaseZMm || 0}`;
+    const frontGridKey = `${frontView.panX.toFixed(1)}|${frontView.pxPerMm.toFixed(5)}|${elev.frontSize.width}|${elev.frontSize.height}|${elev.groundY}|${app.project.unitSystem}|${story2BaseZMm || 0}`;
     if (app._gridKeys.front !== frontGridKey) {
       svgLayers.front.grid.innerHTML = renderFrontGridLayer({
         unitSystem: app.project.unitSystem,
         view: frontView,
-        groundY,
+        groundY: elev.groundY,
         story2BaseZMm,
       });
       app._gridKeys.front = frontGridKey;
@@ -399,30 +422,26 @@ function renderCanvases() {
       rooms: app.project.rooms,
       unitSystem: app.project.unitSystem,
       view: frontView,
-      groundY,
+      groundY: elev.groundY,
       direction: app.frontDirection,
       selectedId: app.selectedId,
       interactive: true,
     });
 
-    const sideSize = getSvgSize(el.sideSvg);
-    const groundX = getGroundXSide();
     const sideView = {
-      panY: app.camera.panY,
-      pxPerMm: app.camera.pxPerMm,
-      width: sideSize.width,
-      height: sideSize.height,
+      panU: elev.sidePanU,
+      pxPerMm: elev.pxPerMm,
+      width: elev.sideSize.width,
+      height: elev.sideSize.height,
     };
-    el.sideSvg.setAttribute('viewBox', `0 0 ${sideSize.width} ${sideSize.height}`);
+    el.sideSvg.setAttribute('viewBox', `0 0 ${elev.sideSize.width} ${elev.sideSize.height}`);
 
-    const sideGridKey = `${sideView.panY.toFixed(1)}|${sideView.pxPerMm.toFixed(5)}|${sideSize.width}|${sideSize.height}|${app.project.unitSystem}|${app.sideMode}|${app.sideDirection}|${story2BaseZMm || 0}`;
+    const sideGridKey = `${sideView.panU.toFixed(1)}|${sideView.pxPerMm.toFixed(5)}|${elev.sideSize.width}|${elev.sideSize.height}|${elev.groundY}|${app.project.unitSystem}|${story2BaseZMm || 0}`;
     if (app._gridKeys.side !== sideGridKey) {
       svgLayers.side.grid.innerHTML = renderSideGridLayer({
         unitSystem: app.project.unitSystem,
         view: sideView,
-        groundOffset: groundX,
-        direction: app.sideDirection,
-        mode: app.sideMode,
+        groundY: elev.groundY,
         story2BaseZMm,
       });
       app._gridKeys.side = sideGridKey;
@@ -432,9 +451,8 @@ function renderCanvases() {
       rooms: app.project.rooms,
       unitSystem: app.project.unitSystem,
       view: sideView,
-      groundOffset: groundX,
+      groundY: elev.groundY,
       direction: app.sideDirection,
-      mode: app.sideMode,
       selectedId: app.selectedId,
       interactive: true,
     });
@@ -480,20 +498,6 @@ function fitToView() {
     availW / Math.max(bounds.width, 3000),
     availH / Math.max(bounds.depth, 3000)
   );
-
-  if (app.showElevations) {
-    const frontSize = getSvgSize(el.frontSvg);
-    const sideSize = getSvgSize(el.sideSvg);
-    const minElevationZ = hasSecondStory(app.project)
-      ? getStoryBaseZ(app.project, 2) + (app.project.defaultWallHeightMm || 8 * MM_PER_FOOT)
-      : 9 * MM_PER_FOOT;
-    const maxZ = Math.max(bounds.maxZ, minElevationZ);
-    const maxElevScale = Math.min(
-      Math.max(40, frontSize.height - 62) / maxZ,
-      Math.max(40, sideSize.width - 62) / maxZ
-    );
-    pxPerMm = Math.min(pxPerMm, maxElevScale);
-  }
 
   app.camera.pxPerMm = Math.max(0.006, Math.min(pxPerMm, 0.22));
   app.camera.panX =
@@ -606,8 +610,7 @@ const ctx = {
   MIN_ROOM_MM,
   showToast,
   getSvgSize,
-  getGroundYFront,
-  getGroundXSide,
+  getElevationLayout,
   getSelectedRoom,
   getActiveStoryRooms,
   nextRoomName,

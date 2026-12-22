@@ -52,9 +52,15 @@ test.describe('Footprint floorplan & elevation sketcher', () => {
     });
     expect(storedSvg).toContain('<svg');
     expect(storedSvg).toContain('Plan view (Top)');
-    expect(storedSvg).toContain('Front elevation');
-    expect(storedSvg).toContain('Side elevation');
+    expect(storedSvg).toContain('South elevation');
+    expect(storedSvg).toContain('East elevation');
     expect(storedSvg).toContain('552 sq ft');
+
+    // Verify East elevation sits horizontally next to South elevation (same row, right of South)
+    const frontBox = await page.locator('#front-pane').boundingBox();
+    const sideBox = await page.locator('#side-pane').boundingBox();
+    expect(Math.abs(frontBox.y - sideBox.y)).toBeLessThan(4);
+    expect(sideBox.x).toBeGreaterThan(frontBox.x + frontBox.width - 2);
   });
 
   test('1-click drag on blank canvas draws a rectangle with immediate live dimensions, 8 ft default walls, area, and perimeter', async ({ page }) => {
@@ -207,7 +213,23 @@ test.describe('Footprint floorplan & elevation sketcher', () => {
     const topHandle = page.locator('#front-svg [data-action="elev-resize"][data-handle="top"]');
     await expect(topHandle).toBeVisible();
     const box = await topHandle.boundingBox();
-    const pxFor2Ft = await page.evaluate(() => 2 * 304.8 * window.__footprintApp.camera.pxPerMm);
+    const pxFor2Ft = await page.evaluate(() => {
+      const app = window.__footprintApp;
+      const frontRect = document.getElementById('front-svg').getBoundingClientRect();
+      const sideRect = document.getElementById('side-svg').getBoundingClientRect();
+      const groundY = Math.max(48, Math.round(frontRect.height) - 30);
+      const room = app.project.rooms[0];
+      const elevScale = Math.max(
+        0.006,
+        Math.min(
+          app.camera.pxPerMm,
+          Math.max(40, Math.round(frontRect.width) - 88) / Math.max(room.width, 3000),
+          Math.max(40, Math.round(sideRect.width) - 88) / Math.max(room.depth, 3000),
+          Math.max(40, groundY - 28) / (9 * 304.8)
+        )
+      );
+      return 2 * 304.8 * elevScale;
+    });
 
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
@@ -215,17 +237,34 @@ test.describe('Footprint floorplan & elevation sketcher', () => {
     await page.mouse.up();
 
     await expect(page.getByTestId('input-room-height')).toHaveValue(`10' 0"`);
-    // Both Front and Side elevation labels reflect 10' immediately
+    // Both Front and upright Side elevation labels reflect 10' immediately
     await expect(page.locator('#front-svg .elev-room')).toContainText(`H 10'`);
     await expect(page.locator('#side-svg .elev-room')).toContainText(`H 10'`);
 
-    // Now edit wall height directly from the aligned Side Elevation (drag outer height handle rightward by +2' -> 12' 0")
+    // Now edit wall height directly from the upright Side Elevation (drag top handle upward by +2' -> 12' 0")
     const sideHeightHandle = page.locator('#side-svg [data-action="elev-resize"][data-handle="top"]');
     await expect(sideHeightHandle).toBeVisible();
     const sBox = await sideHeightHandle.boundingBox();
+    const pxFor2FtAfter = await page.evaluate(() => {
+      const app = window.__footprintApp;
+      const frontRect = document.getElementById('front-svg').getBoundingClientRect();
+      const sideRect = document.getElementById('side-svg').getBoundingClientRect();
+      const groundY = Math.max(48, Math.round(frontRect.height) - 30);
+      const room = app.project.rooms[0];
+      const elevScale = Math.max(
+        0.006,
+        Math.min(
+          app.camera.pxPerMm,
+          Math.max(40, Math.round(frontRect.width) - 88) / Math.max(room.width, 3000),
+          Math.max(40, Math.round(sideRect.width) - 88) / Math.max(room.depth, 3000),
+          Math.max(40, groundY - 28) / Math.max(room.height, 9 * 304.8)
+        )
+      );
+      return 2 * 304.8 * elevScale;
+    });
     await page.mouse.move(sBox.x + sBox.width / 2, sBox.y + sBox.height / 2);
     await page.mouse.down();
-    await page.mouse.move(sBox.x + sBox.width / 2 + pxFor2Ft, sBox.y + sBox.height / 2, { steps: 10 });
+    await page.mouse.move(sBox.x + sBox.width / 2, sBox.y + sBox.height / 2 - pxFor2FtAfter, { steps: 10 });
     await page.mouse.up();
 
     await expect(page.getByTestId('input-room-height')).toHaveValue(`12' 0"`);
@@ -243,9 +282,9 @@ test.describe('Footprint floorplan & elevation sketcher', () => {
     await expect(page.getByTestId('metric-total-perimeter')).toContainText('m');
     // 552 sq ft = 51.28 m² => 51.3 m²
     await expect(page.getByTestId('metric-total-area')).toHaveText('51.3 m²');
-    // Ground datum labels switch cleanly to metric
+    // Ground datum labels switch cleanly to metric (both upright elevations show 0.00 m ground)
     await expect(page.locator('#front-svg')).toContainText('0.00 m ground');
-    await expect(page.locator('#side-svg')).toContainText('0 m ground');
+    await expect(page.locator('#side-svg')).toContainText('0.00 m ground');
 
     await page.getByRole('button', { name: 'ft / in' }).click();
     await expect(page.getByTestId('metric-total-area')).toHaveText('552 sq ft');
@@ -290,12 +329,14 @@ test.describe('Footprint floorplan & elevation sketcher', () => {
     await expect(page.locator('#front-pane')).toBeHidden();
     await expect(page.locator('#side-pane')).toBeHidden();
 
-    // Toggle Elevations back on + switch Side Elevation to Upright
+    // Toggle Elevations back on + switch South -> North and East -> West (only 2 elevations shown at once)
     await page.getByRole('button', { name: 'Elevations' }).click();
     await expect(page.locator('#side-pane')).toBeVisible();
-    await page.locator('#btn-side-mode').click();
-    await expect(page.locator('#btn-side-mode')).toHaveText('Upright');
-    await expect(page.locator('#side-svg')).toContainText('upright east');
+    await page.getByRole('button', { name: 'North', exact: true }).click();
+    await expect(page.locator('#front-title')).toHaveText('North elevation');
+    await page.getByRole('button', { name: 'West', exact: true }).click();
+    await expect(page.locator('#side-title')).toHaveText('West elevation');
+    await expect(page.locator('#front-pane, #side-pane')).toHaveCount(2);
 
     // Saved thumbnail uses isolated <img> instead of inline <svg>
     await expect(page.locator('#saved-list img')).toHaveCount(2);

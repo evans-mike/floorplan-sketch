@@ -17,7 +17,7 @@ Footprint is a fast, browser-based architectural floorplan and orthographic elev
 - **Shared-wall-aware metrics** (`src/geometry.js`):
   - Coordinate-compression union computes exact net footprint area, exact exterior perimeter length (excluding shared interior walls), and merged North/South/East/West exterior wall segments for architectural dimension chains.
 - **Orthographic multi-view sync** (`src/svg-render.js`):
-  - Plan (top-left), Front Elevation (bottom-left, aligned 1:1 on X), and Side Elevation (top-right, aligned 1:1 on Y by default with an optional Upright toggle) share a single uniform `pxPerMm` scale and synchronized pan offsets.
+  - Full-width Plan (top) above two side-by-side upright elevations — **South / North** (bottom-left) and **East / West** (bottom-right), always showing 2 elevations at a time — sharing a uniform vertical scale (`pxPerMm`) and aligned ground/story datum lines.
 - **SVG storage & export** (`src/storage.js`, `src/export.js`):
   - Each project saves both editable geometry JSON and its rendered standalone composite `<svg>` sheet into `localStorage` (`footprint:v1:*`). PNG export rasterizes the standalone sheet SVG at 2x scale.
 

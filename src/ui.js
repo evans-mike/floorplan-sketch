@@ -357,9 +357,7 @@ export function updateToolbarState(ctx) {
 
   el.sidePane.classList.toggle('hidden', !app.showElevations);
   el.frontPane.classList.toggle('hidden', !app.showElevations);
-  el.titleblockPane.classList.toggle('hidden', !app.showElevations);
-  el.sheetGrid.classList.toggle('grid-cols-1!', !app.showElevations);
-  el.sheetGrid.classList.toggle('grid-rows-1!', !app.showElevations);
+  el.sheetGrid.classList.toggle('grid-rows-[minmax(260px,1fr)_auto]!', !app.showElevations);
 
   setToggleActive(el.togglePerimeter, app.showPerimeterDims);
   el.togglePerimeter.setAttribute('aria-pressed', String(app.showPerimeterDims));
@@ -368,7 +366,11 @@ export function updateToolbarState(ctx) {
     app.frontDirection === 'south' ? 'South elevation' : 'North elevation';
   el.sideTitle.textContent =
     app.sideDirection === 'east' ? 'East elevation' : 'West elevation';
-  el.btnSideMode.textContent = app.sideMode === 'aligned' ? 'Aligned' : 'Upright';
+
+  setSegActive(el.btnElevSouth, app.frontDirection === 'south');
+  setSegActive(el.btnElevNorth, app.frontDirection === 'north');
+  setSegActive(el.btnElevEast, app.sideDirection === 'east');
+  setSegActive(el.btnElevWest, app.sideDirection === 'west');
 
   el.btnUndo.disabled = !app.history.canUndo;
   el.btnRedo.disabled = !app.history.canRedo;
@@ -479,18 +481,23 @@ export function setupControls(ctx) {
   });
   el.btnFit.addEventListener('click', () => ctx.fitToView());
 
-  el.btnFrontDir.addEventListener('click', () => {
-    app.frontDirection = app.frontDirection === 'south' ? 'north' : 'south';
+  el.btnElevSouth.addEventListener('click', () => {
+    app.frontDirection = 'south';
     updateToolbarState(ctx);
     ctx.renderCanvases();
   });
-  el.btnSideDir.addEventListener('click', () => {
-    app.sideDirection = app.sideDirection === 'east' ? 'west' : 'east';
+  el.btnElevNorth.addEventListener('click', () => {
+    app.frontDirection = 'north';
     updateToolbarState(ctx);
     ctx.renderCanvases();
   });
-  el.btnSideMode.addEventListener('click', () => {
-    app.sideMode = app.sideMode === 'aligned' ? 'upright' : 'aligned';
+  el.btnElevEast.addEventListener('click', () => {
+    app.sideDirection = 'east';
+    updateToolbarState(ctx);
+    ctx.renderCanvases();
+  });
+  el.btnElevWest.addEventListener('click', () => {
+    app.sideDirection = 'west';
     updateToolbarState(ctx);
     ctx.renderCanvases();
   });

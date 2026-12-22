@@ -20,7 +20,7 @@ Zero-framework ES modules (`type: "module"`), styled exclusively with **Tailwind
 | `src/app.js` | Shared state, camera (`fitToView`), layered SVG updates (`grid` / `content` / `overlay`), inline label positioning, undo/redo, persistence |
 | `src/interactions.js` | Pointer, wheel, and keyboard handlers (1-click draw, 1-click hold/move, resize, right-click pan, `Alt` snap bypass, elevation drag) |
 | `src/ui.js` | Inspector form bindings, story switcher, room list, saved plans list (`<img>` data-URI thumbnails), metrics & title block |
-| `src/svg-render.js` | Pure SVG layer generators for Plan, Front Elevation (South/North), Side Elevation (East/West, Aligned/Upright), and standalone export sheet |
+| `src/svg-render.js` | Pure SVG layer generators for Plan, Front/Rear Elevation (South/North), upright Side Elevation (East/West), and standalone export sheet |
 | `src/geometry.js` | Exact rectangle union math (net area, exterior perimeter excluding shared walls, merged perimeter segments) & non-overlap collision solvers |
 | `src/snap.js` | Magnetic grid + edge/center alignment snapping (cross-story snap to 1st-floor underlay) |
 | `src/units.js` | Millimeter canonical math (`1 in = 25.4 mm`, default wall `8' 0" = 2438.4 mm`), imperial/metric formatting & flexible input parsing |

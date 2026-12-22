@@ -1,10 +1,14 @@
 # Footprint
 
+[![Live App](https://img.shields.io/badge/Live-floorplan.putchapajamazon.com-1B5E9E?style=flat-square)](https://floorplan.putchapajamazon.com)
+[![License: MIT](https://img.shields.io/badge/License-MIT-132233?style=flat-square)](LICENSE)
+[![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
+[![Playwright Tests](https://img.shields.io/badge/Playwright-11_E2E_tests-2EAD33?style=flat-square&logo=playwright&logoColor=white)](tests/floorplan.spec.mjs)
+[![Netlify](https://img.shields.io/badge/Deployed_on-Netlify-00C7B7?style=flat-square&logo=netlify&logoColor=white)](https://floorplan.putchapajamazon.com)
+
 **A fast, browser-based architectural floorplan and orthographic elevation sketcher.**
 
-[**Live App → floorplan.putchapajamazon.com**](https://floorplan.putchapajamazon.com)
-
-![Footprint two-story floorplan and orthographic elevation sheet](docs/preview.png)
+![Footprint two-story floorplan and upright side-by-side elevations](docs/preview.png)
 
 ---
 
@@ -15,7 +19,7 @@ Footprint is built for sketching and aligning rectangular floorplans at drafting
 - **1-click draw, 1-click hold to move** — drag empty space to sketch a room with immediate live dimensions; hold and drag any room to snap flush wall-to-wall; right-click drag to pan.
 - **Instant inline labeling** — selecting or finishing a rectangle places an active cursor directly on the room label so you can type a name and hit `Enter` without leaving the canvas.
 - **Non-overlapping per-story geometry** — magnetic grid and edge/center snapping clamps cleanly against neighboring walls with zero accidental overlap.
-- **Synced orthographic elevations (default 8' walls)** — edit wall heights (`Z`), floor elevations, widths, and depths directly from the **South / North** elevation below and **East / West** elevation to the side (aligned 1:1 with the Plan, with an optional Upright toggle).
+- **Synced upright elevations (default 8' walls)** — two upright elevations sit side-by-side directly below the Plan (**South / North** on the left, **East / West** on the right, always two at a time) sharing the exact same ground line and height scale so you can edit wall heights (`Z`), floor elevations, widths, and depths directly from either view.
 - **Second story support** — add a 2nd floor stacked cleanly above the 1st story in elevations, with a dashed 1st-floor ghost underlay and cross-story wall snapping in Plan view.
 - **Calculated square footage & exterior perimeter** — exact footprint area (with `1F` / `2F` breakdown) and shared-wall-aware exterior perimeter dimension chains with architectural 45° tick marks.
 - **Imperial & Metric** — switch seamlessly between `ft / in` (`sq ft`) and Metric (`m`, `m²`) with flexible numeric input parsing (`14' 6"`, `14.5'`, `4.2m`, `420cm`).
@@ -71,5 +75,9 @@ src/
 tests/
   floorplan.spec.mjs    Playwright end-to-end suite
 ```
+
+## License
+
+[MIT](LICENSE) © 2026 Mike Evans
 
 See [CONTEXT.md](CONTEXT.md) for geometry invariants and the planned **React + shadcn/ui** path if expanding beyond the rectangular MVP, [AGENTS.md](AGENTS.md) for agent guidance, and [HOSTING.md](HOSTING.md) for Netlify + Cloudflare setup.

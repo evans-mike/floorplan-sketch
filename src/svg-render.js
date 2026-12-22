@@ -443,7 +443,7 @@ export function renderPlanOverlayLayer({
 
   const parts = [];
 
-  // Hover highlight outline (drawn in overlay so hovering never touches room DOM!)
+  // Hover highlight outline (drawn in overlay so hovering never touches room DOM)
   if (hoveredId && hoveredId !== selectedId) {
     const hRoom = rooms.find((r) => r.id === hoveredId);
     if (hRoom) {
@@ -454,22 +454,6 @@ export function renderPlanOverlayLayer({
           `fill="none" stroke="${tint.stroke}" stroke-width="2.2" pointer-events="none"/>`
       );
     }
-  }
-
-  // Projection lines from selected or hovered room to bottom & right sheet edges
-  const focusId = selectedId || hoveredId;
-  const focusRoom = rooms.find((r) => r.id === focusId);
-  if (focusRoom) {
-    const fx1 = toX(focusRoom.x);
-    const fx2 = toX(focusRoom.x + focusRoom.width);
-    const fy1 = toY(focusRoom.y);
-    const fy2 = toY(focusRoom.y + focusRoom.depth);
-    parts.push(`<g class="projection-lines" pointer-events="none" stroke="#1B5E9E" stroke-opacity="0.32" stroke-width="1" stroke-dasharray="4 4">
-      <line x1="${fx1.toFixed(1)}" y1="${fy2.toFixed(1)}" x2="${fx1.toFixed(1)}" y2="${height}"/>
-      <line x1="${fx2.toFixed(1)}" y1="${fy2.toFixed(1)}" x2="${fx2.toFixed(1)}" y2="${height}"/>
-      <line x1="${fx2.toFixed(1)}" y1="${fy1.toFixed(1)}" x2="${width}" y2="${fy1.toFixed(1)}"/>
-      <line x1="${fx2.toFixed(1)}" y1="${fy2.toFixed(1)}" x2="${width}" y2="${fy2.toFixed(1)}"/>
-    </g>`);
   }
 
   // Draft rectangle while drawing (renders live dimensions, area & perimeter immediately)
@@ -779,18 +763,6 @@ export function renderFrontOverlayLayer({ rooms, view, groundY, selectedId, hove
     }
   }
 
-  const focusId = selectedId || hoveredId;
-  const focusRoom = rooms.find((r) => r.id === focusId);
-  if (focusRoom) {
-    const fx1 = toX(focusRoom.x);
-    const fx2 = toX(focusRoom.x + focusRoom.width);
-    const topY = toZ((focusRoom.baseZ || 0) + focusRoom.height);
-    parts.push(`<g class="projection-lines" stroke="#1B5E9E" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="4 4">
-      <line x1="${fx1.toFixed(1)}" y1="0" x2="${fx1.toFixed(1)}" y2="${topY.toFixed(1)}"/>
-      <line x1="${fx2.toFixed(1)}" y1="0" x2="${fx2.toFixed(1)}" y2="${topY.toFixed(1)}"/>
-    </g>`);
-  }
-
   if (snapGuides) {
     parts.push(`<g class="snap-guides">`);
     for (const zPos of snapGuides.z || []) {
@@ -820,218 +792,41 @@ export function renderFrontElevationSvg(opts) {
 }
 
 // =========================================================================
-// SIDE ELEVATION (EAST / WEST) — STACKED MULTI-STORY + LAYERED
+// SIDE ELEVATION (EAST / WEST) — UPRIGHT, SIDE-BY-SIDE WITH SOUTH/NORTH
 // =========================================================================
 
 export function renderSideGridLayer({
   unitSystem,
   view,
-  groundOffset,
-  direction = 'east',
-  mode = 'aligned',
+  groundY,
   story2BaseZMm = null,
 }) {
-  const { panY, pxPerMm, width, height } = view;
-
-  if (mode !== 'aligned') {
-    const groundY = height - 34;
-    const uprightGroundLabel =
-      unitSystem === 'metric'
-        ? `0 m ground (upright ${direction})`
-        : `0' ground (upright ${direction})`;
-    return `<g class="ground-datum">
-      <rect x="0" y="${groundY.toFixed(1)}" width="${width}" height="${Math.max(0, height - groundY).toFixed(1)}" fill="#EDF2F6"/>
-      <line x1="0" y1="${groundY.toFixed(1)}" x2="${width}" y2="${groundY.toFixed(1)}" stroke="#132233" stroke-width="2"/>
-      <text x="8" y="${(groundY + 18).toFixed(1)}" fill="#56687A" font-family="'IBM Plex Mono', monospace" font-size="9.5">${escapeXml(uprightGroundLabel)}</text>
-    </g>`;
-  }
-
-  const groundX = groundOffset;
-  const toY = (mm) => mm * pxPerMm + panY;
-  const toZ = (zMm) => groundX + zMm * pxPerMm;
-
-  const { minor, major } = getGridSpacing(unitSystem, pxPerMm);
-  const startY = Math.floor(-panY / pxPerMm / minor) * minor;
-  const endY = Math.ceil((height - panY) / pxPerMm / minor) * minor;
-
-  const minorPaths = [];
-  const majorPaths = [];
-
-  for (let y = startY; y <= endY + 0.1; y += minor) {
-    const sy = toY(y);
-    if (sy < -1 || sy > height + 1) continue;
-    const isMajor = Math.abs(Math.round(y / major) * major - y) < 1;
-    const line = `M${groundX.toFixed(1)} ${sy.toFixed(1)}H${width}`;
-    if (isMajor) majorPaths.push(line);
-    else minorPaths.push(line);
-  }
-
-  const maxVisibleZ = Math.max((width - groundX) / pxPerMm, 3500);
-  const zStep = unitSystem === 'metric' ? 500 : 2 * MM_PER_FOOT;
-  const zMajor = unitSystem === 'metric' ? 1000 : 4 * MM_PER_FOOT;
-  for (let z = zStep; z <= maxVisibleZ; z += zStep) {
-    const sx = toZ(z);
-    if (sx > width) break;
-    const isMajor = Math.abs(Math.round(z / zMajor) * zMajor - z) < 1;
-    const line = `M${sx.toFixed(1)} 0V${height}`;
-    if (isMajor) majorPaths.push(line);
-    else minorPaths.push(line);
-  }
-
-  const parts = [];
-  if (minorPaths.length) parts.push(`<path d="${minorPaths.join('')}" stroke="#E6ECF2" stroke-width="0.7" fill="none"/>`);
-  if (majorPaths.length) parts.push(`<path d="${majorPaths.join('')}" stroke="#D3DCE6" stroke-width="0.95" fill="none"/>`);
-
-  const datumZ = story2BaseZMm || 8 * MM_PER_FOOT;
-  const datumX = toZ(datumZ);
-  if (datumX > groundX + 10 && datumX < width - 12) {
-    const label = story2BaseZMm
-      ? `2F`
-      : formatLength(8 * MM_PER_FOOT, unitSystem, { compact: true });
-    parts.push(
-      `<line x1="${datumX.toFixed(1)}" y1="0" x2="${datumX.toFixed(1)}" y2="${height}" stroke="#8FA8C2" stroke-width="${story2BaseZMm ? '1' : '0.8'}" stroke-dasharray="3 3"/>` +
-        `<text x="${(datumX + 4).toFixed(1)}" y="14" fill="#657D96" font-family="'IBM Plex Mono', monospace" font-size="9">${escapeXml(label)}</text>`
-    );
-  }
-
-  const sideGroundLabel = unitSystem === 'metric' ? '0 m ground' : `0' ground`;
-  parts.push(`<g class="ground-datum">
-    <rect x="0" y="0" width="${groundX.toFixed(1)}" height="${height}" fill="#EDF2F6"/>
-    <line x1="${groundX.toFixed(1)}" y1="0" x2="${groundX.toFixed(1)}" y2="${height}" stroke="#132233" stroke-width="2"/>`);
-  const hatchLines = [];
-  for (let hy = -10; hy < height + 14; hy += 12) {
-    hatchLines.push(`M${groundX.toFixed(1)} ${hy}L${(groundX - 9).toFixed(1)} ${hy + 8}`);
-  }
-  parts.push(`<path d="${hatchLines.join('')}" stroke="#B7C6D4" stroke-width="0.9" fill="none"/>`);
-  parts.push(
-    `<text x="${(groundX - 14).toFixed(1)}" y="${(height - 10).toFixed(1)}" transform="rotate(-90 ${(groundX - 14).toFixed(1)} ${(height - 10).toFixed(1)})" fill="#56687A" font-family="'IBM Plex Mono', monospace" font-size="9">${escapeXml(sideGroundLabel)}</text>`
-  );
-  parts.push(`</g>`);
-
-  return parts.join('\n');
+  // Upright side elevation shares identical grid, datum, and ground hatch styling with Front elevation!
+  return renderFrontGridLayer({
+    unitSystem,
+    view: {
+      panX: view.panU,
+      pxPerMm: view.pxPerMm,
+      width: view.width,
+      height: view.height,
+    },
+    groundY,
+    story2BaseZMm,
+  });
 }
 
 export function renderSideRoomsLayer({
   rooms,
   unitSystem,
   view,
-  groundOffset,
+  groundY,
   direction = 'east',
-  mode = 'aligned',
   selectedId,
   interactive = true,
 }) {
-  const { panY, pxPerMm, width, height } = view;
-  const parts = [];
-
-  if (mode === 'aligned') {
-    const groundX = groundOffset;
-    const toY = (mm) => mm * pxPerMm + panY;
-    const toZ = (zMm) => groundX + zMm * pxPerMm;
-
-    const sorted = [...rooms].sort((a, b) => {
-      if (a.id === selectedId) return 1;
-      if (b.id === selectedId) return -1;
-      if (direction === 'east') {
-        return (a.x + a.width) - (b.x + b.width);
-      }
-      return b.x - a.x;
-    });
-
-    parts.push(`<g class="elevation-rooms">`);
-    for (const r of sorted) {
-      const tint = getTint(r.tint);
-      const ry = toY(r.y);
-      const rh = r.depth * pxPerMm;
-      const baseZ = r.baseZ || 0;
-      const leftX = toZ(baseZ);
-      const rightX = toZ(baseZ + r.height);
-      const rw = Math.max(2, rightX - leftX);
-
-      const isSel = r.id === selectedId;
-      const stroke = isSel ? '#1B5E9E' : '#132233';
-      const strokeW = isSel ? 2.3 : 1.6;
-
-      parts.push(`<g class="elev-room${isSel ? ' is-selected' : ''}" data-room-id="${escapeXml(r.id)}" data-story="${roomStory(r)}" data-view="side">`);
-      parts.push(
-        `<rect x="${leftX.toFixed(1)}" y="${ry.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" ` +
-          `fill="${tint.fill}" fill-opacity="1" stroke="${stroke}" stroke-width="${strokeW}" ` +
-          `class="elev-body cursor-grab active:cursor-grabbing" data-action="elev-move" data-view="side" data-room-id="${escapeXml(r.id)}"/>`
-      );
-
-      if (rw > 8) {
-        parts.push(
-          `<line x1="${(rightX - 3).toFixed(1)}" y1="${ry.toFixed(1)}" x2="${(rightX - 3).toFixed(1)}" y2="${(ry + rh).toFixed(1)}" stroke="${stroke}" stroke-opacity="0.22" stroke-width="0.8" pointer-events="none"/>`
-        );
-      }
-
-      const hTxt = formatLength(r.height, unitSystem, { compact: true });
-      if (rh >= 54 && rw >= 28) {
-        const cx = leftX + rw / 2;
-        const cy = ry + rh / 2;
-        parts.push(
-          `<g transform="rotate(90 ${cx.toFixed(1)} ${cy.toFixed(1)})" pointer-events="none">` +
-            `<text x="${cx.toFixed(1)}" y="${(cy - 3).toFixed(1)}" text-anchor="middle" fill="#132233" font-family="'IBM Plex Sans', sans-serif" font-size="10.5" font-weight="600">${escapeXml(r.name)}</text>` +
-            `<text x="${cx.toFixed(1)}" y="${(cy + 9).toFixed(1)}" text-anchor="middle" fill="#1B5E9E" font-family="'IBM Plex Mono', monospace" font-size="9">H ${escapeXml(hTxt)}</text>` +
-          `</g>`
-        );
-      }
-
-      if (isSel && interactive) {
-        const hs = 7;
-        const handles = [
-          { k: 'top', x: rightX, y: ry + rh / 2, cur: 'ew-resize' },
-          { k: 'bottom', x: leftX, y: ry + rh / 2, cur: 'ew-resize' },
-          { k: 'yStart', x: leftX + rw / 2, y: ry, cur: 'ns-resize' },
-          { k: 'yEnd', x: leftX + rw / 2, y: ry + rh, cur: 'ns-resize' },
-        ];
-        for (const h of handles) {
-          parts.push(
-            `<rect x="${(h.x - hs / 2).toFixed(1)}" y="${(h.y - hs / 2).toFixed(1)}" width="${hs}" height="${hs}" ` +
-              `fill="#FFFFFF" stroke="#1B5E9E" stroke-width="1.6" style="cursor:${h.cur}" ` +
-              `data-action="elev-resize" data-view="side" data-handle="${h.k}" data-room-id="${escapeXml(r.id)}"/>`
-          );
-        }
-
-        parts.push(
-          renderArchDimension({
-            x1: leftX,
-            y1: ry,
-            x2: rightX,
-            y2: ry,
-            offset: 16,
-            side: 'top',
-            label: formatLength(r.height, unitSystem),
-            color: '#1B5E9E',
-            extColor: '#6999C6',
-            fontSize: 10,
-            fontWeight: 600,
-            tickSize: 3,
-          })
-        );
-      }
-
-      parts.push(`</g>`);
-    }
-    parts.push(`</g>`);
-    return parts.join('\n');
-  }
-
-  // Upright Side Elevation mode
-  const bounds = computeBounds(rooms);
-  const pad = 28;
-  const usableW = Math.max(60, width - pad * 2);
-  const usableH = Math.max(60, height - 64);
-  const scale = Math.min(
-    pxPerMm,
-    usableW / Math.max(bounds.depth, 3000),
-    usableH / Math.max(bounds.maxZ, 9 * MM_PER_FOOT)
-  );
-  const groundY = height - 34;
-  const offsetX = pad + (usableW - bounds.depth * scale) / 2 - bounds.minY * scale;
-
-  const toU = (yMm) => yMm * scale + offsetX;
-  const toZ = (zMm) => groundY - zMm * scale;
+  const { panU, pxPerMm } = view;
+  const toU = (yMm) => yMm * pxPerMm + panU;
+  const toZ = (zMm) => groundY - zMm * pxPerMm;
 
   const sorted = [...rooms].sort((a, b) => {
     if (a.id === selectedId) return 1;
@@ -1039,56 +834,119 @@ export function renderSideRoomsLayer({
     return direction === 'east' ? (a.x + a.width) - (b.x + b.width) : b.x - a.x;
   });
 
-  parts.push(`<g class="elevation-rooms">`);
+  const parts = [`<g class="elevation-rooms">`];
   for (const r of sorted) {
     const tint = getTint(r.tint);
     const rx = toU(r.y);
-    const rw = r.depth * scale;
+    const rw = r.depth * pxPerMm;
     const baseZ = r.baseZ || 0;
     const topY = toZ(baseZ + r.height);
     const botY = toZ(baseZ);
     const rh = Math.max(2, botY - topY);
+
     const isSel = r.id === selectedId;
     const stroke = isSel ? '#1B5E9E' : '#132233';
+    const strokeW = isSel ? 2.3 : 1.6;
 
-    parts.push(`<g class="elev-room${isSel ? ' is-selected' : ''}" data-room-id="${escapeXml(r.id)}" data-story="${roomStory(r)}" data-view="side-upright">`);
+    parts.push(`<g class="elev-room${isSel ? ' is-selected' : ''}" data-room-id="${escapeXml(r.id)}" data-story="${roomStory(r)}" data-view="side">`);
     parts.push(
       `<rect x="${rx.toFixed(1)}" y="${topY.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" ` +
-        `fill="${tint.fill}" fill-opacity="1" stroke="${stroke}" stroke-width="${isSel ? 2.2 : 1.5}" ` +
-        `data-action="select-only" data-room-id="${escapeXml(r.id)}"/>`
+        `fill="${tint.fill}" fill-opacity="1" stroke="${stroke}" stroke-width="${strokeW}" ` +
+        `class="elev-body cursor-grab active:cursor-grabbing" data-action="elev-move" data-view="side" data-room-id="${escapeXml(r.id)}"/>`
     );
-    if (rw >= 40 && rh >= 24) {
+
+    if (rh > 8) {
       parts.push(
-        `<text x="${(rx + rw / 2).toFixed(1)}" y="${(topY + rh / 2 - 2).toFixed(1)}" text-anchor="middle" fill="#132233" font-family="'IBM Plex Sans', sans-serif" font-size="10.5" font-weight="600" pointer-events="none">${escapeXml(r.name)}</text>` +
-          `<text x="${(rx + rw / 2).toFixed(1)}" y="${(topY + rh / 2 + 10).toFixed(1)}" text-anchor="middle" fill="#1B5E9E" font-family="'IBM Plex Mono', monospace" font-size="9" pointer-events="none">H ${escapeXml(formatLength(r.height, unitSystem, { compact: true }))}</text>`
+        `<line x1="${rx.toFixed(1)}" y1="${(topY + 3).toFixed(1)}" x2="${(rx + rw).toFixed(1)}" y2="${(topY + 3).toFixed(1)}" stroke="${stroke}" stroke-opacity="0.22" stroke-width="0.8" pointer-events="none"/>`
       );
     }
+
+    const hTxt = formatLength(r.height, unitSystem, { compact: true });
+    if (rw >= 48 && rh >= 28) {
+      const cx = rx + rw / 2;
+      const cy = topY + rh / 2;
+      parts.push(
+        `<text x="${cx.toFixed(1)}" y="${(cy - 3).toFixed(1)}" text-anchor="middle" fill="#132233" ` +
+          `font-family="'IBM Plex Sans', sans-serif" font-size="11" font-weight="600" pointer-events="none">${escapeXml(r.name)}</text>` +
+          `<text x="${cx.toFixed(1)}" y="${(cy + 10).toFixed(1)}" text-anchor="middle" fill="#1B5E9E" ` +
+          `font-family="'IBM Plex Mono', monospace" font-size="9.5" pointer-events="none">H ${escapeXml(hTxt)}</text>`
+      );
+    }
+
     if (isSel && interactive) {
       const hs = 7;
+      const handles = [
+        { k: 'top', x: rx + rw / 2, y: topY, cur: 'ns-resize' },
+        { k: 'bottom', x: rx + rw / 2, y: botY, cur: 'ns-resize' },
+        { k: 'yStart', x: rx, y: topY + rh / 2, cur: 'ew-resize' },
+        { k: 'yEnd', x: rx + rw, y: topY + rh / 2, cur: 'ew-resize' },
+      ];
+      for (const h of handles) {
+        parts.push(
+          `<rect x="${(h.x - hs / 2).toFixed(1)}" y="${(h.y - hs / 2).toFixed(1)}" width="${hs}" height="${hs}" ` +
+            `fill="#FFFFFF" stroke="#1B5E9E" stroke-width="1.6" style="cursor:${h.cur}" ` +
+            `data-action="elev-resize" data-view="side" data-handle="${h.k}" data-room-id="${escapeXml(r.id)}"/>`
+        );
+      }
+
       parts.push(
-        `<rect x="${(rx + rw / 2 - hs / 2).toFixed(1)}" y="${(topY - hs / 2).toFixed(1)}" width="${hs}" height="${hs}" fill="#FFFFFF" stroke="#1B5E9E" stroke-width="1.6" style="cursor:ns-resize" data-action="elev-resize" data-view="side-upright" data-handle="top" data-room-id="${escapeXml(r.id)}"/>`
+        renderArchDimension({
+          x1: rx + rw,
+          y1: topY,
+          x2: rx + rw,
+          y2: botY,
+          offset: 18,
+          side: 'right',
+          label: formatLength(r.height, unitSystem),
+          color: '#1B5E9E',
+          extColor: '#6999C6',
+          fontSize: 10,
+          fontWeight: 600,
+          tickSize: 3,
+        })
       );
     }
+
     parts.push(`</g>`);
   }
   parts.push(`</g>`);
+
+  if (rooms.length > 0 && !selectedId) {
+    const b = computeBounds(rooms);
+    const maxTopY = toZ(b.maxZ);
+    const rightX = toU(b.maxY);
+    parts.push(
+      renderArchDimension({
+        x1: rightX,
+        y1: maxTopY,
+        x2: rightX,
+        y2: groundY,
+        offset: 20,
+        side: 'right',
+        label: formatLength(b.maxZ, unitSystem),
+        color: '#2B3E52',
+        extColor: '#8FA3B8',
+        fontSize: 10,
+        fontWeight: 600,
+        tickSize: 3.5,
+      })
+    );
+  }
+
   return parts.join('\n');
 }
 
 export function renderSideOverlayLayer({
   rooms,
   view,
-  groundOffset,
-  mode = 'aligned',
+  groundY,
   selectedId,
   hoveredId,
   snapGuides,
 }) {
-  if (mode !== 'aligned') return '';
-  const { panY, pxPerMm, width, height } = view;
-  const groundX = groundOffset;
-  const toY = (mm) => mm * pxPerMm + panY;
-  const toZ = (zMm) => groundX + zMm * pxPerMm;
+  const { panU, pxPerMm, width } = view;
+  const toU = (yMm) => yMm * pxPerMm + panU;
+  const toZ = (zMm) => groundY - zMm * pxPerMm;
   const parts = [];
 
   if (hoveredId && hoveredId !== selectedId) {
@@ -1096,38 +954,26 @@ export function renderSideOverlayLayer({
     if (r) {
       const tint = getTint(r.tint);
       const baseZ = r.baseZ || 0;
-      const leftX = toZ(baseZ);
-      const rightX = toZ(baseZ + r.height);
+      const topY = toZ(baseZ + r.height);
+      const botY = toZ(baseZ);
       parts.push(
-        `<rect x="${leftX.toFixed(1)}" y="${toY(r.y).toFixed(1)}" width="${Math.max(2, rightX - leftX).toFixed(1)}" height="${(r.depth * pxPerMm).toFixed(1)}" fill="none" stroke="${tint.stroke}" stroke-width="2.1"/>`
+        `<rect x="${toU(r.y).toFixed(1)}" y="${topY.toFixed(1)}" width="${(r.depth * pxPerMm).toFixed(1)}" height="${Math.max(2, botY - topY).toFixed(1)}" fill="none" stroke="${tint.stroke}" stroke-width="2.1"/>`
       );
     }
-  }
-
-  const focusId = selectedId || hoveredId;
-  const focusRoom = rooms.find((r) => r.id === focusId);
-  if (focusRoom) {
-    const fy1 = toY(focusRoom.y);
-    const fy2 = toY(focusRoom.y + focusRoom.depth);
-    const baseX = toZ(focusRoom.baseZ || 0);
-    parts.push(`<g class="projection-lines" stroke="#1B5E9E" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="4 4">
-      <line x1="0" y1="${fy1.toFixed(1)}" x2="${baseX.toFixed(1)}" y2="${fy1.toFixed(1)}"/>
-      <line x1="0" y1="${fy2.toFixed(1)}" x2="${baseX.toFixed(1)}" y2="${fy2.toFixed(1)}"/>
-    </g>`);
   }
 
   if (snapGuides) {
     parts.push(`<g class="snap-guides">`);
     for (const zPos of snapGuides.z || []) {
-      const sx = toZ(zPos);
+      const sy = toZ(zPos);
       parts.push(
-        `<line x1="${sx.toFixed(1)}" y1="0" x2="${sx.toFixed(1)}" y2="${height}" stroke="#C94A38" stroke-width="1.2" stroke-dasharray="4 3"/>`
+        `<line x1="0" y1="${sy.toFixed(1)}" x2="${width}" y2="${sy.toFixed(1)}" stroke="#C94A38" stroke-width="1.2" stroke-dasharray="4 3"/>`
       );
     }
     for (const g of snapGuides.y || []) {
-      const sy = toY(g.pos);
+      const sx = toU(g.pos);
       parts.push(
-        `<line x1="${groundX.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${width}" y2="${sy.toFixed(1)}" stroke="#C94A38" stroke-width="1.2" stroke-dasharray="4 3"/>`
+        `<line x1="${sx.toFixed(1)}" y1="0" x2="${sx.toFixed(1)}" y2="${groundY.toFixed(1)}" stroke="#C94A38" stroke-width="1.2" stroke-dasharray="4 3"/>`
       );
     }
     parts.push(`</g>`);
@@ -1171,39 +1017,36 @@ export function buildStandaloneSheetSvg(project, options = {}) {
   const story2Metrics = computePlanMetrics(story2Rooms);
   const combinedAreaMm2 = story1Metrics.netAreaMm2 + story2Metrics.netAreaMm2;
 
+  // Sheet layout: full-width Plan on top, 2 upright elevations side-by-side below, title block strip at bottom
   const sheetPad = 24;
-  const planW = showElevations ? 840 : 1080;
-  const planH = showElevations ? 600 : 760;
-  const elevH = showElevations ? 250 : 0;
-  const sideW = showElevations ? 270 : 0;
-  const gap = showElevations ? 14 : 0;
-  const footerH = showElevations ? 0 : 84;
+  const gap = 14;
+  const planW = 1120;
+  const planH = showElevations ? 560 : 720;
+  const elevW = (planW - gap) / 2;
+  const elevH = showElevations ? 245 : 0;
+  const titleH = 74;
 
-  const totalW = sheetPad * 2 + planW + gap + sideW;
-  const totalH = sheetPad * 2 + planH + gap + elevH + footerH;
+  const totalW = sheetPad * 2 + planW;
+  const totalH = sheetPad * 2 + planH + (showElevations ? gap + elevH : 0) + gap + titleH;
 
+  // Plan scale
   const dimMargin = 74;
-  const availPlanW = planW - dimMargin * 2;
-  const availPlanH = planH - dimMargin * 2;
-  let pxPerMm = Math.min(
-    availPlanW / Math.max(bounds.width, 3000),
-    availPlanH / Math.max(bounds.depth, 3000)
+  const planPxPerMm = Math.max(
+    0.008,
+    Math.min(
+      (planW - dimMargin * 2) / Math.max(bounds.width, 3000),
+      (planH - dimMargin * 2) / Math.max(bounds.depth, 3000),
+      0.14
+    )
   );
-  if (showElevations) {
-    const maxZ = Math.max(bounds.maxZ, 8 * MM_PER_FOOT);
-    const maxElevScale = Math.min((elevH - 72) / maxZ, (sideW - 72) / maxZ);
-    pxPerMm = Math.min(pxPerMm, maxElevScale);
-  }
-  pxPerMm = Math.max(0.008, Math.min(pxPerMm, 0.14));
-
-  const panX = (planW - bounds.width * pxPerMm) / 2 - bounds.minX * pxPerMm;
-  const panY = (planH - bounds.depth * pxPerMm) / 2 - bounds.minY * pxPerMm;
+  const panX = (planW - bounds.width * planPxPerMm) / 2 - bounds.minX * planPxPerMm;
+  const panY = (planH - bounds.depth * planPxPerMm) / 2 - bounds.minY * planPxPerMm;
 
   const planInner = renderPlanViewSvg({
     rooms: activeRooms,
     underlayRooms,
     unitSystem,
-    view: { panX, panY, pxPerMm, width: planW, height: planH },
+    view: { panX, panY, pxPerMm: planPxPerMm, width: planW, height: planH },
     selectedId: null,
     hoveredId: null,
     draftRect: null,
@@ -1212,14 +1055,25 @@ export function buildStandaloneSheetSvg(project, options = {}) {
     interactive: false,
   });
 
-  const groundY = elevH - 36;
-  const groundX = 36;
+  // Shared upright elevation scale for South/North & East/West side-by-side
+  const groundY = elevH - 34;
+  const maxZ = Math.max(bounds.maxZ, story2BaseZMm ? story2BaseZMm + 8 * MM_PER_FOOT : 9 * MM_PER_FOOT);
+  const elevScale = Math.max(
+    0.006,
+    Math.min(
+      planPxPerMm,
+      (elevW - 96) / Math.max(bounds.width, bounds.depth, 3000),
+      (groundY - 40) / maxZ
+    )
+  );
+  const frontPanX = (elevW - bounds.width * elevScale) / 2 - bounds.minX * elevScale;
+  const sidePanU = (elevW - bounds.depth * elevScale) / 2 - bounds.minY * elevScale;
 
   const frontInner = showElevations
     ? renderFrontElevationSvg({
         rooms: allRooms,
         unitSystem,
-        view: { panX, pxPerMm, width: planW, height: elevH },
+        view: { panX: frontPanX, pxPerMm: elevScale, width: elevW, height: elevH },
         groundY,
         direction: frontDirection,
         story2BaseZMm: story2Rooms.length > 0 ? story2BaseZMm : null,
@@ -1234,10 +1088,9 @@ export function buildStandaloneSheetSvg(project, options = {}) {
     ? renderSideElevationSvg({
         rooms: allRooms,
         unitSystem,
-        view: { panY, pxPerMm, width: sideW, height: planH },
-        groundOffset: groundX,
+        view: { panU: sidePanU, pxPerMm: elevScale, width: elevW, height: elevH },
+        groundY,
         direction: sideDirection,
-        mode: 'aligned',
         story2BaseZMm: story2Rooms.length > 0 ? story2BaseZMm : null,
         selectedId: null,
         hoveredId: null,
@@ -1258,60 +1111,42 @@ export function buildStandaloneSheetSvg(project, options = {}) {
     day: 'numeric',
   });
 
-  const tbX = showElevations ? sheetPad + planW + gap : sheetPad;
-  const tbY = showElevations ? sheetPad + planH + gap : sheetPad + planH + 12;
-  const tbW = showElevations ? sideW : planW;
-  const tbH = showElevations ? elevH : footerH - 12;
-
-  const storiesLabel =
+  const tbY = sheetPad + planH + (showElevations ? gap + elevH : 0) + gap;
+  const storyNote =
     story2Rooms.length > 0
-      ? `2 stories (${activeStory === 2 ? '2nd' : '1st'} plan)`
-      : unitSystem === 'imperial'
-      ? 'Feet / inches'
-      : 'Metric (m)';
+      ? `1F ${fmtAreaFromMm2(story1Metrics.netAreaMm2, unitSystem)} · 2F ${fmtAreaFromMm2(story2Metrics.netAreaMm2, unitSystem)}`
+      : `${unitSystem === 'imperial' ? 'Feet / inches' : 'Metric (m)'} · default wall ${formatLength(project.defaultWallHeightMm || 8 * MM_PER_FOOT, unitSystem, { compact: true })}`;
 
-  const titleBlockSvg = showElevations
-    ? `<g transform="translate(${tbX}, ${tbY})">
-        <rect width="${tbW}" height="${tbH}" fill="#FFFFFF" stroke="#132233" stroke-width="1.5"/>
-        <rect width="${tbW}" height="34" fill="#132233"/>
-        <text x="14" y="22" fill="#FFFFFF" font-family="'IBM Plex Sans', sans-serif" font-size="13" font-weight="600">${escapeXml(project.name || 'Untitled plan')}</text>
-        <line x1="0" y1="96" x2="${tbW}" y2="96" stroke="#D5DFE9" stroke-width="1"/>
-        <line x1="0" y1="156" x2="${tbW}" y2="156" stroke="#D5DFE9" stroke-width="1"/>
-        <line x1="0" y1="204" x2="${tbW}" y2="204" stroke="#D5DFE9" stroke-width="1"/>
-        <line x1="${tbW / 2}" y1="34" x2="${tbW / 2}" y2="156" stroke="#D5DFE9" stroke-width="1"/>
+  const titleBlockSvg = `<g transform="translate(${sheetPad}, ${tbY})">
+    <rect width="${planW}" height="${titleH}" fill="#FFFFFF" stroke="#132233" stroke-width="1.5"/>
+    <rect width="230" height="${titleH}" fill="#132233"/>
+    <text x="16" y="31" fill="#FFFFFF" font-family="'IBM Plex Sans', sans-serif" font-size="14" font-weight="600">${escapeXml(project.name || 'Untitled plan')}</text>
+    <text x="16" y="52" fill="#9FD0FF" font-family="'IBM Plex Mono', monospace" font-size="10.5">${escapeXml(dateStr)} · Footprint</text>
 
-        <text x="14" y="54" fill="#56687A" font-family="'IBM Plex Sans', sans-serif" font-size="10">Total area</text>
-        <text x="14" y="76" fill="#132233" font-family="'IBM Plex Mono', monospace" font-size="15" font-weight="600">${escapeXml(areaStr)}</text>
+    <line x1="450" y1="0" x2="450" y2="${titleH}" stroke="#D5DFE9" stroke-width="1"/>
+    <line x1="670" y1="0" x2="670" y2="${titleH}" stroke="#D5DFE9" stroke-width="1"/>
+    <line x1="890" y1="0" x2="890" y2="${titleH}" stroke="#D5DFE9" stroke-width="1"/>
 
-        <text x="${tbW / 2 + 12}" y="54" fill="#56687A" font-family="'IBM Plex Sans', sans-serif" font-size="10">Perimeter (${activeStory}F)</text>
-        <text x="${tbW / 2 + 12}" y="76" fill="#132233" font-family="'IBM Plex Mono', monospace" font-size="15" font-weight="600">${escapeXml(perimStr)}</text>
+    <text x="248" y="24" fill="#56687A" font-family="'IBM Plex Sans', sans-serif" font-size="10.5">Total area</text>
+    <text x="248" y="45" fill="#132233" font-family="'IBM Plex Mono', monospace" font-size="15" font-weight="600">${escapeXml(areaStr)}</text>
+    <text x="248" y="62" fill="#56687A" font-family="'IBM Plex Mono', monospace" font-size="9.5">${escapeXml(storyNote)}</text>
 
-        <text x="14" y="116" fill="#56687A" font-family="'IBM Plex Sans', sans-serif" font-size="10">Footprint (${activeStory}F)</text>
-        <text x="14" y="138" fill="#132233" font-family="'IBM Plex Mono', monospace" font-size="12.5" font-weight="500">${escapeXml(overallStr)}</text>
+    <text x="468" y="24" fill="#56687A" font-family="'IBM Plex Sans', sans-serif" font-size="10.5">Exterior perimeter (${activeStory}F)</text>
+    <text x="468" y="48" fill="#132233" font-family="'IBM Plex Mono', monospace" font-size="15" font-weight="600">${escapeXml(perimStr)}</text>
 
-        <text x="${tbW / 2 + 12}" y="116" fill="#56687A" font-family="'IBM Plex Sans', sans-serif" font-size="10">Rooms</text>
-        <text x="${tbW / 2 + 12}" y="138" fill="#132233" font-family="'IBM Plex Mono', monospace" font-size="12.5" font-weight="500">${allRooms.length}</text>
+    <text x="688" y="24" fill="#56687A" font-family="'IBM Plex Sans', sans-serif" font-size="10.5">Overall footprint (${activeStory}F)</text>
+    <text x="688" y="48" fill="#132233" font-family="'IBM Plex Mono', monospace" font-size="14" font-weight="600">${escapeXml(overallStr)}</text>
 
-        <text x="14" y="176" fill="#56687A" font-family="'IBM Plex Sans', sans-serif" font-size="10">Sheet &amp; default wall</text>
-        <text x="14" y="193" fill="#132233" font-family="'IBM Plex Mono', monospace" font-size="11">${escapeXml(storiesLabel)} · ${escapeXml(formatLength(project.defaultWallHeightMm || 8 * MM_PER_FOOT, unitSystem, { compact: true }))}</text>
-
-        <text x="14" y="226" fill="#56687A" font-family="'IBM Plex Sans', sans-serif" font-size="10">Footprint Architectural Sheet</text>
-        <text x="${tbW - 14}" y="226" text-anchor="end" fill="#56687A" font-family="'IBM Plex Mono', monospace" font-size="10">${escapeXml(dateStr)}</text>
-      </g>`
-    : `<g transform="translate(${tbX}, ${tbY})">
-        <rect width="${tbW}" height="${tbH}" fill="#FFFFFF" stroke="#132233" stroke-width="1.5"/>
-        <text x="16" y="28" fill="#132233" font-family="'IBM Plex Sans', sans-serif" font-size="15" font-weight="600">${escapeXml(project.name || 'Untitled plan')}</text>
-        <text x="16" y="50" fill="#56687A" font-family="'IBM Plex Sans', sans-serif" font-size="11">Floorplan sheet (${activeStory === 2 ? '2nd' : '1st'} story) · ${escapeXml(dateStr)}</text>
-        <text x="${tbW - 16}" y="30" text-anchor="end" fill="#132233" font-family="'IBM Plex Mono', monospace" font-size="13" font-weight="600">Area ${escapeXml(areaStr)}   Perimeter ${escapeXml(perimStr)}</text>
-        <text x="${tbW - 16}" y="50" text-anchor="end" fill="#56687A" font-family="'IBM Plex Mono', monospace" font-size="11">Overall ${escapeXml(overallStr)}   ${allRooms.length} rooms</text>
-      </g>`;
+    <text x="908" y="24" fill="#56687A" font-family="'IBM Plex Sans', sans-serif" font-size="10.5">Rooms</text>
+    <text x="908" y="48" fill="#132233" font-family="'IBM Plex Mono', monospace" font-size="15" font-weight="600">${allRooms.length}</text>
+  </g>`;
 
   const planTitle =
     story2Rooms.length > 0 || activeStory === 2
       ? `Plan view (${activeStory === 2 ? '2nd story' : '1st story'})`
       : 'Plan view (Top)';
-  const frontTitle = frontDirection === 'south' ? 'Front elevation (South)' : 'Rear elevation (North)';
-  const sideTitle = sideDirection === 'east' ? 'Side elevation (East)' : 'Side elevation (West)';
+  const frontTitle = frontDirection === 'south' ? 'South elevation' : 'North elevation';
+  const sideTitle = sideDirection === 'east' ? 'East elevation' : 'West elevation';
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalW} ${totalH}" width="${totalW}" height="${totalH}">
@@ -1327,23 +1162,23 @@ export function buildStandaloneSheetSvg(project, options = {}) {
   </g>
   ${
     showElevations
-      ? `<!-- Front Elevation -->
+      ? `<!-- Front / Rear Elevation -->
   <g transform="translate(${sheetPad}, ${sheetPad + planH + gap})">
-    <rect width="${planW}" height="${elevH}" fill="#F7F9FB" stroke="#132233" stroke-width="1.5"/>
-    <svg width="${planW}" height="${elevH}" viewBox="0 0 ${planW} ${elevH}">
+    <rect width="${elevW}" height="${elevH}" fill="#F7F9FB" stroke="#132233" stroke-width="1.5"/>
+    <svg width="${elevW}" height="${elevH}" viewBox="0 0 ${elevW} ${elevH}">
       ${frontInner}
     </svg>
-    <rect x="10" y="10" width="154" height="22" rx="3" fill="#FFFFFF" fill-opacity="0.92" stroke="#CFD9E3"/>
+    <rect x="10" y="10" width="128" height="22" rx="3" fill="#FFFFFF" fill-opacity="0.92" stroke="#CFD9E3"/>
     <text x="18" y="25" fill="#132233" font-family="'IBM Plex Sans', sans-serif" font-size="11" font-weight="600">${escapeXml(frontTitle)}</text>
   </g>
-  <!-- Side Elevation -->
-  <g transform="translate(${sheetPad + planW + gap}, ${sheetPad})">
-    <rect width="${sideW}" height="${planH}" fill="#F7F9FB" stroke="#132233" stroke-width="1.5"/>
-    <svg width="${sideW}" height="${planH}" viewBox="0 0 ${sideW} ${planH}">
+  <!-- East / West Upright Elevation -->
+  <g transform="translate(${sheetPad + elevW + gap}, ${sheetPad + planH + gap})">
+    <rect width="${elevW}" height="${elevH}" fill="#F7F9FB" stroke="#132233" stroke-width="1.5"/>
+    <svg width="${elevW}" height="${elevH}" viewBox="0 0 ${elevW} ${elevH}">
       ${sideInner}
     </svg>
-    <rect x="44" y="10" width="144" height="22" rx="3" fill="#FFFFFF" fill-opacity="0.92" stroke="#CFD9E3"/>
-    <text x="52" y="25" fill="#132233" font-family="'IBM Plex Sans', sans-serif" font-size="11" font-weight="600">${escapeXml(sideTitle)}</text>
+    <rect x="10" y="10" width="120" height="22" rx="3" fill="#FFFFFF" fill-opacity="0.92" stroke="#CFD9E3"/>
+    <text x="18" y="25" fill="#132233" font-family="'IBM Plex Sans', sans-serif" font-size="11" font-weight="600">${escapeXml(sideTitle)}</text>
   </g>`
       : ''
   }
