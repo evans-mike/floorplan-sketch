@@ -58,9 +58,10 @@ export function loadProjectSvg(id) {
 
 export function saveProject(project, renderedSvg = null) {
   project.updatedAt = Date.now();
-  safeSet(KEY_PROJECT_PREFIX + project.id, JSON.stringify(project));
+  const projectSaved = safeSet(KEY_PROJECT_PREFIX + project.id, JSON.stringify(project));
+  let svgSaved = true;
   if (renderedSvg) {
-    safeSet(KEY_SVG_PREFIX + project.id, renderedSvg);
+    svgSaved = safeSet(KEY_SVG_PREFIX + project.id, renderedSvg);
   }
 
   const index = listProjects().filter((item) => item.id !== project.id);
@@ -71,8 +72,9 @@ export function saveProject(project, renderedSvg = null) {
     unitSystem: project.unitSystem || 'imperial',
     updatedAt: project.updatedAt,
   });
-  safeSet(KEY_INDEX, JSON.stringify(index));
+  const indexSaved = safeSet(KEY_INDEX, JSON.stringify(index));
   safeSet(KEY_ACTIVE, project.id);
+  return { ok: projectSaved && indexSaved, svgSaved };
 }
 
 export function deleteProject(id) {

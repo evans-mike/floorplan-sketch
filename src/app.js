@@ -16,7 +16,6 @@ import {
   getTint,
 } from './state.js';
 import {
-  snapToGrid,
   snapAxisPoint,
   getPlanCandidates,
   getElevationZCandidates,
@@ -28,6 +27,7 @@ import {
   overlapsAny,
   clampDrawRect,
   resolveMovePosition,
+  resolveAxisMove,
   clampResizeRect,
   findNonOverlappingDuplicatePos,
 } from './geometry.js';
@@ -116,6 +116,7 @@ const el = {
   zoomReadout: document.getElementById('zoom-readout'),
 
   frontTitle: document.getElementById('front-title'),
+  frontHint: document.getElementById('front-hint'),
   sideTitle: document.getElementById('side-title'),
   btnFrontDir: document.getElementById('btn-front-dir'),
   btnSideDir: document.getElementById('btn-side-dir'),
@@ -129,7 +130,6 @@ const el = {
   metricTotalPerimeter: document.getElementById('metric-total-perimeter'),
   metricOverallBounds: document.getElementById('metric-overall-bounds'),
   metricRoomCount: document.getElementById('metric-room-count'),
-  metricOverlapNote: document.getElementById('metric-overlap-note'),
 
   roomActions: document.getElementById('room-actions'),
   btnDupRoom: document.getElementById('btn-dup-room'),
@@ -257,8 +257,16 @@ function persistNow() {
     sideDirection: app.sideDirection,
     showPerimeterDims: app.showPerimeterDims,
   });
-  saveProject(app.project, svgMarkup);
-  el.tbSavedIndicator.textContent = 'Saved SVG';
+  const res = saveProject(app.project, svgMarkup);
+  if (!res.ok) {
+    el.tbSavedIndicator.textContent = 'Storage full';
+    showToast('Browser storage full — delete old plans to keep saving');
+  } else if (!res.svgSaved) {
+    el.tbSavedIndicator.textContent = 'Saved (no SVG)';
+    showToast('Storage nearly full — plan saved without SVG thumbnail');
+  } else {
+    el.tbSavedIndicator.textContent = 'Saved SVG';
+  }
   updateStorageDisplay();
   renderSavedPlansList();
 }
@@ -374,14 +382,20 @@ function renderMetricsAndTitleBlock() {
       ? `${formatLength(metrics.boundingWidthMm, u, { compact: true })} × ${formatLength(metrics.boundingDepthMm, u, { compact: true })}`
       : '—';
   el.metricRoomCount.textContent = String(effectiveRooms.length);
-  el.metricOverlapNote.classList.toggle('hidden', !metrics.hasOverlap);
 
-  el.tbProjectName.textContent = app.project.name || 'Untitled plan';
-  el.tbWallDefault.textContent = `Default wall ${formatLength(
+  const defaultWallLabel = formatLength(
     app.project.defaultWallHeightMm || DEFAULT_WALL_HEIGHT_MM,
     u,
     { compact: true }
-  )}`;
+  );
+  el.tbProjectName.textContent = app.project.name || 'Untitled plan';
+  el.tbWallDefault.textContent = `Default wall ${defaultWallLabel}`;
+  if (el.frontHint) {
+    el.frontHint.textContent = `Drag top edge to change wall height (default ${formatLength(
+      app.project.defaultWallHeightMm || DEFAULT_WALL_HEIGHT_MM,
+      u
+    )})`;
+  }
 }
 
 function renderInspector() {
@@ -494,15 +508,42 @@ function renderSavedPlansList() {
         : 'border-line bg-vellum hover:border-slate-400'
     }`;
     li.dataset.projectId = item.id;
-    li.innerHTML = `
-      <div class="w-11 h-8.5 border border-line bg-white rounded-[2px] overflow-hidden shrink-0 flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:block" aria-hidden="true">${svgThumb || ''}</div>
-      <div class="flex-1 min-w-0">
-        <span class="block font-medium text-xs truncate" data-role="name"></span>
-        <span class="block font-mono text-[10.5px] text-muted">${item.roomCount} room${item.roomCount === 1 ? '' : 's'} · ${item.unitSystem === 'metric' ? 'm' : 'ft'}</span>
-      </div>
-      ${items.length > 1 ? '<button class="border-0 bg-transparent text-muted hover:text-coral hover:bg-coral/10 cursor-pointer px-1.5 py-0.5 rounded-[3px] text-sm leading-none" data-role="del" title="Delete saved plan" aria-label="Delete saved plan">×</button>' : ''}
-    `;
-    li.querySelector('[data-role="name"]').textContent = item.name || 'Untitled plan';
+    const thumbWrap = document.createElement('div');
+    thumbWrap.className =
+      'w-11 h-8.5 border border-line bg-white rounded-[2px] overflow-hidden shrink-0 flex items-center justify-center';
+    thumbWrap.setAttribute('aria-hidden', 'true');
+    if (svgThumb) {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.className = 'w-full h-full object-contain block';
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgThumb)}`;
+      thumbWrap.appendChild(img);
+    }
+
+    const meta = document.createElement('div');
+    meta.className = 'flex-1 min-w-0';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'block font-medium text-xs truncate';
+    nameEl.textContent = item.name || 'Untitled plan';
+    const subEl = document.createElement('span');
+    subEl.className = 'block font-mono text-[10.5px] text-muted';
+    subEl.textContent = `${item.roomCount} room${item.roomCount === 1 ? '' : 's'} · ${item.unitSystem === 'metric' ? 'm' : 'ft'}`;
+    meta.append(nameEl, subEl);
+
+    li.append(thumbWrap, meta);
+
+    let delBtn = null;
+    if (items.length > 1) {
+      delBtn = document.createElement('button');
+      delBtn.className =
+        'border-0 bg-transparent text-muted hover:text-coral hover:bg-coral/10 cursor-pointer px-1.5 py-0.5 rounded-[3px] text-sm leading-none';
+      delBtn.dataset.role = 'del';
+      delBtn.title = 'Delete saved plan';
+      delBtn.setAttribute('aria-label', 'Delete saved plan');
+      delBtn.textContent = '×';
+      li.appendChild(delBtn);
+    }
+
     li.addEventListener('click', (e) => {
       if (e.target.closest('[data-role="del"]')) return;
       if (item.id === app.project.id) return;
@@ -519,7 +560,6 @@ function renderSavedPlansList() {
         showToast(`Loaded "${app.project.name}"`);
       }
     });
-    const delBtn = li.querySelector('[data-role="del"]');
     if (delBtn) {
       delBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -577,10 +617,8 @@ function updateToolbarState() {
   el.sidePane.classList.toggle('hidden', !app.showElevations);
   el.frontPane.classList.toggle('hidden', !app.showElevations);
   el.titleblockPane.classList.toggle('hidden', !app.showElevations);
-  el.sheetGrid.classList.toggle('grid-cols-1', !app.showElevations);
-  el.sheetGrid.classList.toggle('grid-rows-1', !app.showElevations);
-  el.sheetGrid.classList.toggle('grid-cols-[minmax(320px,1fr)_260px]', app.showElevations);
-  el.sheetGrid.classList.toggle('grid-rows-[minmax(240px,1fr)_220px]', app.showElevations);
+  el.sheetGrid.classList.toggle('grid-cols-1!', !app.showElevations);
+  el.sheetGrid.classList.toggle('grid-rows-1!', !app.showElevations);
 
   setToggleActive(el.togglePerimeter, app.showPerimeterDims);
   el.togglePerimeter.setAttribute('aria-pressed', String(app.showPerimeterDims));
@@ -646,7 +684,6 @@ el.planSvg.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     el.planSvg.setPointerCapture(e.pointerId);
     app.selectedId = room.id;
-    app.history.push(app.project.rooms);
     app.drag = {
       type: 'plan-resize',
       roomId: room.id,
@@ -654,6 +691,8 @@ el.planSvg.addEventListener('pointerdown', (e) => {
       orig: { ...room },
       startX: pt.x,
       startY: pt.y,
+      hasMoved: false,
+      snapshot: structuredClone(app.project.rooms),
     };
     renderAll();
     return;
@@ -847,6 +886,15 @@ el.planSvg.addEventListener('pointermove', (e) => {
       room.id,
       MIN_ROOM_MM
     );
+    const changed =
+      Math.abs(clamped.x - room.x) > 0.1 ||
+      Math.abs(clamped.y - room.y) > 0.1 ||
+      Math.abs(clamped.width - room.width) > 0.1 ||
+      Math.abs(clamped.depth - room.depth) > 0.1;
+    if (changed && !app.drag.hasMoved) {
+      app.drag.hasMoved = true;
+      app.history.push(app.drag.snapshot);
+    }
     room.x = clamped.x;
     room.y = clamped.y;
     room.width = clamped.width;
@@ -892,13 +940,7 @@ function finishPlanPointer(e) {
     return;
   }
 
-  if (d.type === 'plan-move' && d.hasMoved) {
-    scheduleSave();
-    renderAll();
-    return;
-  }
-
-  if (d.type === 'plan-resize') {
+  if ((d.type === 'plan-move' || d.type === 'plan-resize') && d.hasMoved) {
     scheduleSave();
     renderAll();
     return;
@@ -968,7 +1010,6 @@ el.frontSvg.addEventListener('pointerdown', (e) => {
   const worldZ = (getGroundYFront() - sy) / app.camera.pxPerMm;
 
   if (action === 'elev-resize') {
-    app.history.push(app.project.rooms);
     app.drag = {
       type: 'front-resize',
       roomId: room.id,
@@ -976,6 +1017,8 @@ el.frontSvg.addEventListener('pointerdown', (e) => {
       orig: { ...room },
       startX: worldX,
       startZ: worldZ,
+      hasMoved: false,
+      snapshot: structuredClone(app.project.rooms),
     };
   } else {
     app.drag = {
@@ -1034,15 +1077,7 @@ el.frontSvg.addEventListener('pointermove', (e) => {
       room.id,
       opts
     );
-    const resolved = resolveMovePosition(
-      { x: room.x, y: room.y, width: room.width, depth: room.depth },
-      { x: snapped.x, y: room.y, width: room.width, depth: room.depth },
-      app.project.rooms,
-      room.id
-    );
-    if (!overlapsAny({ ...room, x: resolved.x }, app.project.rooms, room.id)) {
-      room.x = resolved.x;
-    }
+    room.x = resolveAxisMove(room, 'x', snapped.x, app.project.rooms);
     app.snapGuides = { x: snapped.guides.x, y: [], z: [] };
     renderAll();
     return;
@@ -1053,6 +1088,7 @@ el.frontSvg.addEventListener('pointermove', (e) => {
   const orig = app.drag.orig;
   const zGuides = [];
   const xGuides = [];
+  const prevState = { x: room.x, width: room.width, height: room.height, baseZ: room.baseZ || 0 };
 
   if (h === 'top') {
     const zCands = getElevationZCandidates(app.project.rooms, room.id);
@@ -1101,6 +1137,16 @@ el.frontSvg.addEventListener('pointermove', (e) => {
     if (s.guide) xGuides.push({ pos: s.guide.pos });
   }
 
+  const changed =
+    Math.abs(room.x - prevState.x) > 0.1 ||
+    Math.abs(room.width - prevState.width) > 0.1 ||
+    Math.abs(room.height - prevState.height) > 0.1 ||
+    Math.abs((room.baseZ || 0) - prevState.baseZ) > 0.1;
+  if (changed && !app.drag.hasMoved) {
+    app.drag.hasMoved = true;
+    app.history.push(app.drag.snapshot);
+  }
+
   app.snapGuides = { x: xGuides, y: [], z: zGuides };
   renderAll();
 });
@@ -1110,11 +1156,7 @@ function finishElevationPointer() {
   const d = app.drag;
   app.drag = null;
   app.snapGuides = null;
-  if (
-    d.type === 'front-resize' ||
-    d.type === 'side-resize' ||
-    ((d.type === 'front-move' || d.type === 'side-move') && d.hasMoved)
-  ) {
+  if (d.hasMoved) {
     scheduleSave();
   }
   renderAll();
@@ -1157,7 +1199,6 @@ el.sideSvg.addEventListener('pointerdown', (e) => {
 
   if (app.sideMode === 'upright') {
     if (action === 'elev-resize') {
-      app.history.push(app.project.rooms);
       app.drag = {
         type: 'side-resize',
         mode: 'upright',
@@ -1165,6 +1206,8 @@ el.sideSvg.addEventListener('pointerdown', (e) => {
         handle: target.dataset.handle,
         orig: { ...room },
         startSy: sy,
+        hasMoved: false,
+        snapshot: structuredClone(app.project.rooms),
       };
     }
     renderAll();
@@ -1175,7 +1218,6 @@ el.sideSvg.addEventListener('pointerdown', (e) => {
   const worldZ = (sx - getGroundXSide()) / app.camera.pxPerMm;
 
   if (action === 'elev-resize') {
-    app.history.push(app.project.rooms);
     app.drag = {
       type: 'side-resize',
       mode: 'aligned',
@@ -1184,6 +1226,8 @@ el.sideSvg.addEventListener('pointerdown', (e) => {
       orig: { ...room },
       startY: worldY,
       startZ: worldZ,
+      hasMoved: false,
+      snapshot: structuredClone(app.project.rooms),
     };
   } else {
     app.drag = {
@@ -1234,7 +1278,12 @@ el.sideSvg.addEventListener('pointermove', (e) => {
     const zCands = getElevationZCandidates(app.project.rooms, room.id);
     const s = snapAxisPoint(worldZ, zCands, opts);
     const baseZ = app.drag.orig.baseZ || 0;
-    room.height = Math.max(MIN_ROOM_MM, s.value - baseZ);
+    const nextHeight = Math.max(MIN_ROOM_MM, s.value - baseZ);
+    if (Math.abs(nextHeight - room.height) > 0.1 && !app.drag.hasMoved) {
+      app.drag.hasMoved = true;
+      app.history.push(app.drag.snapshot);
+    }
+    room.height = nextHeight;
     renderAll();
     return;
   }
@@ -1258,15 +1307,7 @@ el.sideSvg.addEventListener('pointermove', (e) => {
       room.id,
       opts
     );
-    const resolved = resolveMovePosition(
-      { x: room.x, y: room.y, width: room.width, depth: room.depth },
-      { x: room.x, y: snapped.y, width: room.width, depth: room.depth },
-      app.project.rooms,
-      room.id
-    );
-    if (!overlapsAny({ ...room, y: resolved.y }, app.project.rooms, room.id)) {
-      room.y = resolved.y;
-    }
+    room.y = resolveAxisMove(room, 'y', snapped.y, app.project.rooms);
     app.snapGuides = { x: [], y: snapped.guides.y, z: [] };
     renderAll();
     return;
@@ -1276,6 +1317,7 @@ el.sideSvg.addEventListener('pointermove', (e) => {
   const orig = app.drag.orig;
   const zGuides = [];
   const yGuides = [];
+  const prevState = { y: room.y, depth: room.depth, height: room.height, baseZ: room.baseZ || 0 };
 
   if (h === 'top') {
     const zCands = getElevationZCandidates(app.project.rooms, room.id);
@@ -1324,6 +1366,16 @@ el.sideSvg.addEventListener('pointermove', (e) => {
     if (s.guide) yGuides.push({ pos: s.guide.pos });
   }
 
+  const changed =
+    Math.abs(room.y - prevState.y) > 0.1 ||
+    Math.abs(room.depth - prevState.depth) > 0.1 ||
+    Math.abs(room.height - prevState.height) > 0.1 ||
+    Math.abs((room.baseZ || 0) - prevState.baseZ) > 0.1;
+  if (changed && !app.drag.hasMoved) {
+    app.drag.hasMoved = true;
+    app.history.push(app.drag.snapshot);
+  }
+
   app.snapGuides = { x: [], y: yGuides, z: zGuides };
   renderAll();
 });
@@ -1341,6 +1393,7 @@ el.sideSvg.addEventListener('pointerleave', () => {
 // INSPECTOR & TOOLBAR BINDINGS
 // =========================================================================
 function bindDimensionInput(inputEl, onCommit, { minMm = -Infinity } = {}) {
+  let skipNextChange = false;
   const commit = () => {
     const parsed = parseLength(inputEl.value, app.project.unitSystem);
     if (parsed === null || parsed < minMm) {
@@ -1350,12 +1403,23 @@ function bindDimensionInput(inputEl, onCommit, { minMm = -Infinity } = {}) {
     inputEl.removeAttribute('aria-invalid');
     onCommit(parsed);
   };
-  inputEl.addEventListener('change', commit);
+  inputEl.addEventListener('change', () => {
+    if (skipNextChange) {
+      skipNextChange = false;
+      return;
+    }
+    commit();
+  });
   inputEl.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
+      skipNextChange = true;
       commit();
       inputEl.blur();
+      // Reset flag in case blur didn't fire change (e.g. unchanged value)
+      setTimeout(() => {
+        skipNextChange = false;
+      }, 0);
     }
   });
 }

@@ -594,8 +594,9 @@ export function renderFrontElevationSvg({
     hatchLines.push(`M${hx} ${groundY.toFixed(1)}L${hx - 8} ${(groundY + 9).toFixed(1)}`);
   }
   parts.push(`<path d="${hatchLines.join('')}" stroke="#B7C6D4" stroke-width="0.9" fill="none"/>`);
+  const groundLabel = unitSystem === 'metric' ? '0.00 m ground' : `0' 0" ground`;
   parts.push(
-    `<text x="8" y="${(groundY + 18).toFixed(1)}" fill="#56687A" font-family="'IBM Plex Mono', monospace" font-size="9.5">0' 0" ground</text>`
+    `<text x="8" y="${(groundY + 18).toFixed(1)}" fill="#56687A" font-family="'IBM Plex Mono', monospace" font-size="9.5">${escapeXml(groundLabel)}</text>`
   );
   parts.push(`</g>`);
 
@@ -828,8 +829,9 @@ export function renderSideElevationSvg({
       hatchLines.push(`M${groundX.toFixed(1)} ${hy}L${(groundX - 9).toFixed(1)} ${hy + 8}`);
     }
     parts.push(`<path d="${hatchLines.join('')}" stroke="#B7C6D4" stroke-width="0.9" fill="none"/>`);
+    const sideGroundLabel = unitSystem === 'metric' ? '0 m ground' : `0' ground`;
     parts.push(
-      `<text x="${(groundX - 14).toFixed(1)}" y="${(height - 10).toFixed(1)}" transform="rotate(-90 ${(groundX - 14).toFixed(1)} ${(height - 10).toFixed(1)})" fill="#56687A" font-family="'IBM Plex Mono', monospace" font-size="9">0' ground</text>`
+      `<text x="${(groundX - 14).toFixed(1)}" y="${(height - 10).toFixed(1)}" transform="rotate(-90 ${(groundX - 14).toFixed(1)} ${(height - 10).toFixed(1)})" fill="#56687A" font-family="'IBM Plex Mono', monospace" font-size="9">${escapeXml(sideGroundLabel)}</text>`
     );
     parts.push(`</g>`);
 
@@ -956,10 +958,11 @@ export function renderSideElevationSvg({
   const toU = (yMm) => yMm * scale + offsetX;
   const toZ = (zMm) => groundY - zMm * scale;
 
+  const uprightGroundLabel = unitSystem === 'metric' ? `0 m ground (upright ${direction})` : `0' ground (upright ${direction})`;
   parts.push(`<g class="ground-datum" pointer-events="none">
     <rect x="0" y="${groundY.toFixed(1)}" width="${width}" height="${Math.max(0, height - groundY).toFixed(1)}" fill="#EDF2F6"/>
     <line x1="0" y1="${groundY.toFixed(1)}" x2="${width}" y2="${groundY.toFixed(1)}" stroke="#132233" stroke-width="2"/>
-    <text x="8" y="${(groundY + 18).toFixed(1)}" fill="#56687A" font-family="'IBM Plex Mono', monospace" font-size="9.5">0' ground (upright ${direction})</text>
+    <text x="8" y="${(groundY + 18).toFixed(1)}" fill="#56687A" font-family="'IBM Plex Mono', monospace" font-size="9.5">${escapeXml(uprightGroundLabel)}</text>
   </g>`);
 
   const sorted = [...rooms].sort((a, b) => {

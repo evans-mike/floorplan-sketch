@@ -243,9 +243,62 @@ test.describe('Footprint floorplan & elevation sketcher', () => {
     await expect(page.getByTestId('metric-total-perimeter')).toContainText('m');
     // 552 sq ft = 51.28 m² => 51.3 m²
     await expect(page.getByTestId('metric-total-area')).toHaveText('51.3 m²');
+    // Ground datum labels switch cleanly to metric
+    await expect(page.locator('#front-svg')).toContainText('0.00 m ground');
+    await expect(page.locator('#side-svg')).toContainText('0 m ground');
 
     await page.getByRole('button', { name: 'ft / in' }).click();
     await expect(page.getByTestId('metric-total-area')).toHaveText('552 sq ft');
+    await expect(page.locator('#front-svg')).toContainText(`0' 0" ground`);
+  });
+
+  test('supports single-step Undo/Redo after inspector Enter edit, Duplicate, Delete, and Plan-only toggle', async ({ page }) => {
+    await page.getByRole('button', { name: 'New blank' }).click();
+
+    // Draw a 10' x 10' room
+    const p1 = await worldFeetToPlanScreen(page, 0, 0);
+    const p2 = await worldFeetToPlanScreen(page, 10, 10);
+    await page.mouse.move(p1.x, p1.y);
+    await page.mouse.down();
+    await page.mouse.move(p2.x, p2.y, { steps: 8 });
+    await page.mouse.up();
+
+    // Edit width via inspector + Enter (must only push ONE undo entry!)
+    await page.getByTestId('input-room-width').fill(`14' 0"`);
+    await page.getByTestId('input-room-width').press('Enter');
+    await expect(page.getByTestId('metric-total-area')).toHaveText('140 sq ft');
+
+    // Single Undo restores 10' x 10' (100 sq ft) immediately
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(page.getByTestId('metric-total-area')).toHaveText('100 sq ft');
+
+    // Redo restores 140 sq ft
+    await page.getByRole('button', { name: 'Redo' }).click();
+    await expect(page.getByTestId('metric-total-area')).toHaveText('140 sq ft');
+
+    // Duplicate places a non-overlapping adjacent room (total 280 sq ft)
+    await page.getByRole('button', { name: 'Duplicate' }).click();
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(2);
+    await expect(page.getByTestId('metric-total-area')).toHaveText('280 sq ft');
+
+    // Delete removes the duplicate
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(1);
+
+    // Toggle Elevations off -> Plan-only mode hides elevation panes cleanly
+    await page.getByRole('button', { name: 'Elevations' }).click();
+    await expect(page.locator('#front-pane')).toBeHidden();
+    await expect(page.locator('#side-pane')).toBeHidden();
+
+    // Toggle Elevations back on + switch Side Elevation to Upright
+    await page.getByRole('button', { name: 'Elevations' }).click();
+    await expect(page.locator('#side-pane')).toBeVisible();
+    await page.locator('#btn-side-mode').click();
+    await expect(page.locator('#btn-side-mode')).toHaveText('Upright');
+    await expect(page.locator('#side-svg')).toContainText('upright east');
+
+    // Saved thumbnail uses isolated <img> instead of inline <svg>
+    await expect(page.locator('#saved-list img')).toHaveCount(2);
   });
 
   test('persists drawn rooms and SVG in localStorage across reload and exports PNG & SVG downloads', async ({ page }) => {

@@ -125,7 +125,7 @@
         <section id="front-pane" class="flex flex-col bg-vellum border-[1.5px] border-ink rounded-[2px] min-w-0 min-h-0 overflow-hidden relative" aria-label="Front elevation">
           <div class="flex items-center gap-2 px-2.5 py-1 bg-white/95 border-b border-line shrink-0 min-h-[29px]">
             <span id="front-title" class="font-semibold text-xs text-ink whitespace-nowrap">South elevation</span>
-            <span class="text-[11.5px] text-muted whitespace-nowrap overflow-hidden text-ellipsis max-lg:hidden">Drag top edge to change wall height (default 8' 0")</span>
+            <span id="front-hint" class="text-[11.5px] text-muted whitespace-nowrap overflow-hidden text-ellipsis max-lg:hidden">Drag top edge to change wall height (default 8' 0")</span>
             <div class="ml-auto flex items-center gap-1">
               <button id="btn-front-dir" class="px-1.5 py-0.5 rounded-[3px] border border-line bg-white text-ink text-[11px] font-medium cursor-pointer hover:bg-vellum hover:border-slate-300" title="Flip between South and North elevation">S / N</button>
             </div>
@@ -156,9 +156,6 @@
               <span class="text-[11px] text-muted">Rooms</span>
               <strong id="metric-room-count" class="font-mono text-sm font-semibold text-ink tabular-nums mt-0.5" data-testid="metric-room-count">0</strong>
             </div>
-          </div>
-          <div id="metric-overlap-note" class="px-2.5 py-1 text-[11px] text-blueprint bg-blueprint-soft border-b border-line hidden">
-            Net footprint excludes overlapping area
           </div>
           <div class="flex items-center justify-between px-2.5 py-1.5 font-mono text-[10.5px] text-muted bg-vellum">
             <span id="tb-wall-default">Default wall 8' 0"</span>

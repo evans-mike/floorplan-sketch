@@ -368,6 +368,31 @@ export function resolveMovePosition(lastValid, desired, rooms, excludeId) {
 }
 
 /**
+ * 1D move resolution along a single axis ('x' or 'y') for Front/Side elevation dragging.
+ * Allows jumping past an obstacle to open space, or clamps dead-flush against the blocking face.
+ */
+export function resolveAxisMove(room, axis, desiredPos, rooms) {
+  const candidate = axis === 'x' ? { ...room, x: desiredPos } : { ...room, y: desiredPos };
+  const blocker = overlapsAny(candidate, rooms, room.id);
+  if (!blocker) return desiredPos;
+
+  const currentPos = axis === 'x' ? room.x : room.y;
+  const size = axis === 'x' ? room.width : room.depth;
+  const bStart = axis === 'x' ? blocker.x : blocker.y;
+  const bEnd = axis === 'x' ? blocker.x + blocker.width : blocker.y + blocker.depth;
+
+  const opts = [bStart - size, bEnd];
+  const valid = opts.filter((pos) => {
+    const test = axis === 'x' ? { ...room, x: pos } : { ...room, y: pos };
+    return !overlapsAny(test, rooms, room.id);
+  });
+
+  if (valid.length === 0) return currentPos;
+  valid.sort((a, b) => Math.abs(a - desiredPos) - Math.abs(b - desiredPos));
+  return valid[0];
+}
+
+/**
  * Clamp a resized room so dragged edges stop flush against neighboring walls without overlapping.
  */
 export function clampResizeRect(lastValid, desired, handle, rooms, excludeId, minMm) {
