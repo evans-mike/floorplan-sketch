@@ -49,6 +49,9 @@ const app = {
   draftRect: null,
   snapGuides: null,
   saveTimer: null,
+  inlineEditing: false,
+  inlineDirty: false,
+  inlineUndoPushed: false,
 };
 
 const el = {
@@ -73,6 +76,7 @@ const el = {
   frontPane: document.getElementById('front-pane'),
   titleblockPane: document.getElementById('titleblock-pane'),
   planSvg: document.getElementById('plan-svg'),
+  inlineRoomLabel: document.getElementById('inline-room-label'),
   frontSvg: document.getElementById('front-svg'),
   sideSvg: document.getElementById('side-svg'),
   zoomReadout: document.getElementById('zoom-readout'),
@@ -182,8 +186,74 @@ function updateStorageDisplay() {
   el.tbStorageInfo.textContent = `${svgCount} SVG${svgCount === 1 ? '' : 's'} · ${kb} KB`;
 }
 
+function positionInlineLabel() {
+  const input = el.inlineRoomLabel;
+  const room = getSelectedRoom();
+  if (!input || !room || !app.inlineEditing || app.drag) {
+    if (input) input.classList.add('hidden');
+    return;
+  }
+  const planSize = getSvgSize(el.planSvg);
+  const rx = room.x * app.camera.pxPerMm + app.camera.panX;
+  const ry = room.y * app.camera.pxPerMm + app.camera.panY;
+  const rw = room.width * app.camera.pxPerMm;
+  const rh = room.depth * app.camera.pxPerMm;
+  const cx = rx + rw / 2;
+  const cy = ry + rh / 2;
+
+  if (cx < 20 || cx > planSize.width - 20 || cy < 16 || cy > planSize.height - 16) {
+    input.classList.add('hidden');
+    return;
+  }
+
+  const svgRect = el.planSvg.getBoundingClientRect();
+  const paneRect = el.planSvg.parentElement.getBoundingClientRect();
+  const offsetTop = svgRect.top - paneRect.top;
+  const offsetLeft = svgRect.left - paneRect.left;
+  const showFull = rw >= 66 && rh >= 46;
+  const labelY = showFull ? cy - 18 : cy - 8;
+  const widthPx = Math.max(88, Math.min(180, Math.round(rw - 12)));
+
+  input.style.left = `${(offsetLeft + cx).toFixed(1)}px`;
+  input.style.top = `${(offsetTop + labelY).toFixed(1)}px`;
+  input.style.width = `${widthPx}px`;
+  if (document.activeElement !== input) {
+    input.value = room.name;
+  }
+  input.classList.remove('hidden');
+}
+
+function activateInlineLabel({ selectAll = true } = {}) {
+  const room = getSelectedRoom();
+  const input = el.inlineRoomLabel;
+  if (!room || !input) return;
+  app.inlineEditing = true;
+  app.inlineDirty = false;
+  app.inlineUndoPushed = false;
+  input.value = room.name;
+  renderCanvases();
+  input.focus({ preventScroll: true });
+  if (selectAll) {
+    input.select();
+  }
+}
+
+function deactivateInlineLabel({ blur = true } = {}) {
+  if (!app.inlineEditing && el.inlineRoomLabel.classList.contains('hidden')) return;
+  app.inlineEditing = false;
+  app.inlineDirty = false;
+  app.inlineUndoPushed = false;
+  el.inlineRoomLabel.classList.add('hidden');
+  if (blur && document.activeElement === el.inlineRoomLabel) {
+    el.inlineRoomLabel.blur();
+  }
+  renderCanvases();
+}
+
 function renderCanvases() {
   const planSize = getSvgSize(el.planSvg);
+  const hideLabelRoomId =
+    app.inlineEditing && !app.drag && app.selectedId ? app.selectedId : null;
   el.planSvg.setAttribute('viewBox', `0 0 ${planSize.width} ${planSize.height}`);
   el.planSvg.innerHTML = renderPlanViewSvg({
     rooms: app.project.rooms,
@@ -197,11 +267,13 @@ function renderCanvases() {
     },
     selectedId: app.selectedId,
     hoveredId: app.hoveredId,
+    hideLabelRoomId,
     draftRect: app.draftRect,
     snapGuides: app.snapGuides,
     showPerimeterDims: app.showPerimeterDims,
     interactive: true,
   });
+  positionInlineLabel();
 
   if (app.showElevations) {
     const frontSize = getSvgSize(el.frontSvg);
@@ -349,6 +421,7 @@ function duplicateSelectedRoom() {
   app.selectedId = copy.id;
   scheduleSave();
   renderAll();
+  activateInlineLabel({ selectAll: true });
 }
 
 function deleteSelectedRoom() {
@@ -357,6 +430,7 @@ function deleteSelectedRoom() {
   app.history.push(app.project.rooms);
   app.project.rooms = app.project.rooms.filter((r) => r.id !== room.id);
   app.selectedId = null;
+  deactivateInlineLabel({ blur: true });
   scheduleSave();
   renderAll();
 }
@@ -383,6 +457,9 @@ const ctx = {
   populateSnapOptions,
   updateStorageDisplay,
   renderCanvases,
+  positionInlineLabel,
+  activateInlineLabel,
+  deactivateInlineLabel,
   renderMetricsAndTitleBlock: () => renderMetricsAndTitleBlock(ctx),
   updateToolbarState: () => updateToolbarState(ctx),
   fitToView,

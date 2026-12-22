@@ -142,6 +142,7 @@ export function renderRoomList(ctx) {
     li.addEventListener('click', () => {
       app.selectedId = r.id;
       ctx.renderAll();
+      ctx.activateInlineLabel({ selectAll: true });
     });
     li.addEventListener('mouseenter', () => {
       app.hoveredId = r.id;
@@ -470,6 +471,76 @@ export function setupControls(ctx) {
     } catch (err) {
       ctx.showToast('PNG export failed');
       console.error(err);
+    }
+  });
+
+  // Inline on-canvas room label input (active blinking cursor on selected rectangle)
+  el.inlineRoomLabel.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    app.inlineDirty = true;
+  });
+
+  el.inlineRoomLabel.addEventListener('input', () => {
+    const room = ctx.getSelectedRoom();
+    if (!room) return;
+    if (!app.inlineUndoPushed) {
+      app.history.push(app.project.rooms);
+      app.inlineUndoPushed = true;
+    }
+    app.inlineDirty = true;
+    room.name = el.inlineRoomLabel.value;
+    if (document.activeElement !== el.roomName) {
+      el.roomName.value = room.name;
+    }
+    ctx.scheduleSave();
+    ctx.renderCanvases();
+    renderRoomList(ctx);
+  });
+
+  el.inlineRoomLabel.addEventListener('keydown', (e) => {
+    const mod = e.metaKey || e.ctrlKey;
+    if (e.key === 'Enter' || e.key === 'Escape') {
+      e.preventDefault();
+      ctx.deactivateInlineLabel({ blur: true });
+      return;
+    }
+    // Before typing into the inline label, keep canvas shortcuts seamless
+    if (!app.inlineDirty) {
+      if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        ctx.deactivateInlineLabel({ blur: true });
+        ctx.doUndo();
+        return;
+      }
+      if ((mod && e.key.toLowerCase() === 'z' && e.shiftKey) || (mod && e.key.toLowerCase() === 'y')) {
+        e.preventDefault();
+        ctx.deactivateInlineLabel({ blur: true });
+        ctx.doRedo();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        ctx.duplicateSelectedRoom();
+        return;
+      }
+      if (e.key === 'Delete') {
+        e.preventDefault();
+        ctx.deleteSelectedRoom();
+        return;
+      }
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        e.preventDefault();
+        ctx.deactivateInlineLabel({ blur: true });
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, bubbles: true }));
+        return;
+      }
+    }
+    e.stopPropagation();
+  });
+
+  el.inlineRoomLabel.addEventListener('blur', () => {
+    if (app.inlineEditing) {
+      ctx.deactivateInlineLabel({ blur: false });
     }
   });
 

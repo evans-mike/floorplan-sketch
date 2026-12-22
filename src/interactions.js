@@ -118,6 +118,7 @@ export function attachCanvasInteractions(ctx) {
 
     // Empty space in Sketch mode => 1-click drag to draw a new rectangle
     e.preventDefault();
+    ctx.deactivateInlineLabel({ blur: true });
     el.planSvg.setPointerCapture(e.pointerId);
     const { xCandidates, yCandidates } = getPlanCandidates(app.project.rooms);
     const opts = snapOpts(e);
@@ -327,12 +328,27 @@ export function attachCanvasInteractions(ctx) {
         app.project.rooms.push(newRoom);
         app.selectedId = newRoom.id;
         ctx.scheduleSave();
+        ctx.renderAll();
+        ctx.activateInlineLabel({ selectAll: true });
+        return;
       }
       ctx.renderAll();
       return;
     }
 
-    if ((d.type === 'plan-move' || d.type === 'plan-resize') && d.hasMoved) {
+    if (d.type === 'plan-move') {
+      if (d.hasMoved) {
+        ctx.scheduleSave();
+        ctx.renderAll();
+      } else {
+        // Simple click on an existing rectangle => activate inline cursor to label it!
+        ctx.renderAll();
+        ctx.activateInlineLabel({ selectAll: true });
+      }
+      return;
+    }
+
+    if (d.type === 'plan-resize' && d.hasMoved) {
       ctx.scheduleSave();
       ctx.renderAll();
       return;
@@ -538,8 +554,13 @@ export function attachCanvasInteractions(ctx) {
     app.snapGuides = null;
     if (d.hasMoved) {
       ctx.scheduleSave();
+      ctx.renderAll();
+    } else if (d.type === 'front-move' || d.type === 'side-move') {
+      ctx.renderAll();
+      ctx.activateInlineLabel({ selectAll: true });
+    } else {
+      ctx.renderAll();
     }
-    ctx.renderAll();
   }
 
   el.frontSvg.addEventListener('pointerup', finishElevationPointer);

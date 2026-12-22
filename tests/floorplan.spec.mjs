@@ -427,4 +427,47 @@ test.describe('Footprint floorplan & elevation sketcher', () => {
     expect(afterPan.panY).toBeCloseTo(beforePan.panY + 45, 1);
     expect(afterPan.rooms).toBe(beforePan.rooms);
   });
+
+  test('activates an inline cursor on a selected rectangle so typing labels it immediately', async ({ page }) => {
+    await page.getByRole('button', { name: 'New blank' }).click();
+
+    // Draw a 12' x 10' rectangle -> inline label cursor activates immediately
+    const p1 = await worldFeetToPlanScreen(page, 2, 2);
+    const p2 = await worldFeetToPlanScreen(page, 14, 12);
+    await page.mouse.move(p1.x, p1.y);
+    await page.mouse.down();
+    await page.mouse.move(p2.x, p2.y, { steps: 6 });
+    await page.mouse.up();
+
+    const inlineInput = page.getByTestId('inline-room-label');
+    await expect(inlineInput).toBeVisible();
+    await expect(inlineInput).toBeFocused();
+
+    // Verify inline input is actually positioned inside the selected room rectangle
+    const roomBox = await page.locator('#plan-svg .room-node .room-body').first().boundingBox();
+    const inputBox = await inlineInput.boundingBox();
+    expect(inputBox.x + inputBox.width / 2).toBeGreaterThan(roomBox.x);
+    expect(inputBox.x + inputBox.width / 2).toBeLessThan(roomBox.x + roomBox.width);
+    expect(inputBox.y + inputBox.height / 2).toBeGreaterThan(roomBox.y);
+    expect(inputBox.y + inputBox.height / 2).toBeLessThan(roomBox.y + roomBox.height);
+
+    // Type immediately to label the room and press Enter
+    await page.keyboard.type('Home office');
+    await page.keyboard.press('Enter');
+
+    await expect(inlineInput).toBeHidden();
+    await expect(page.locator('#plan-svg .room-node')).toContainText('Home office');
+    await expect(page.locator('#front-svg .elev-room')).toContainText('Home office');
+    await expect(page.locator('#room-name')).toHaveValue('Home office');
+
+    // Click existing rectangle -> cursor activates again for instant relabeling
+    await page.locator('#plan-svg .room-node').first().click();
+    await expect(inlineInput).toBeVisible();
+    await expect(inlineInput).toBeFocused();
+    await page.keyboard.type('Guest suite');
+    await page.keyboard.press('Enter');
+
+    await expect(page.locator('#plan-svg .room-node')).toContainText('Guest suite');
+    await expect(page.locator('#side-svg .elev-room')).toContainText('Guest suite');
+  });
 });

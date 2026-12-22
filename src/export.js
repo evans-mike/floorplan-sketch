@@ -68,6 +68,7 @@ async function getEmbeddedFontCss() {
       }
       return inlined;
     } catch {
+      cachedFontStylePromise = null;
       return '';
     }
   })();

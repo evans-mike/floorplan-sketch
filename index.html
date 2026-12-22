@@ -107,6 +107,14 @@
             <span id="zoom-readout" class="ml-auto font-mono text-[11px] text-muted tabular-nums" aria-label="Zoom level">100%</span>
           </div>
           <svg id="plan-svg" class="flex-1 w-full h-full block select-none touch-none cursor-crosshair" data-testid="plan-svg"></svg>
+          <input
+            id="inline-room-label"
+            data-testid="inline-room-label"
+            type="text"
+            aria-label="Room label"
+            placeholder="Room name"
+            class="hidden absolute z-20 -translate-x-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-white/90 border border-blueprint/70 text-center font-sans text-[12.5px] font-semibold text-ink caret-blueprint shadow-xs focus:outline-none focus:ring-2 focus:ring-blueprint/30"
+          />
         </section>
 
         <!-- Top-Right: Side Elevation (aligned 1:1 with Plan Y by default) -->

@@ -125,6 +125,7 @@ export function renderPlanViewSvg({
   view,
   selectedId,
   hoveredId,
+  hideLabelRoomId = null,
   draftRect,
   snapGuides,
   showPerimeterDims = true,
@@ -237,11 +238,14 @@ export function renderPlanViewSvg({
 
     const cx = rx + rw / 2;
     const cy = ry + rh / 2;
+    const hideName = r.id === hideLabelRoomId;
 
     if (showFullText) {
       parts.push(
-        `<text x="${cx.toFixed(1)}" y="${(cy - 10).toFixed(1)}" text-anchor="middle" fill="#132233" ` +
-          `font-family="'IBM Plex Sans', system-ui, sans-serif" font-size="12.5" font-weight="600" pointer-events="none">${escapeXml(r.name)}</text>` +
+        (hideName
+          ? ''
+          : `<text x="${cx.toFixed(1)}" y="${(cy - 10).toFixed(1)}" text-anchor="middle" fill="#132233" ` +
+            `font-family="'IBM Plex Sans', system-ui, sans-serif" font-size="12.5" font-weight="600" pointer-events="none">${escapeXml(r.name)}</text>`) +
           `<text x="${cx.toFixed(1)}" y="${(cy + 5).toFixed(1)}" text-anchor="middle" fill="#3B4E63" ` +
           `font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10.5" pointer-events="none">${escapeXml(wLabel)} × ${escapeXml(dLabel)}</text>` +
           `<text x="${cx.toFixed(1)}" y="${(cy + 19).toFixed(1)}" text-anchor="middle" fill="#1B5E9E" ` +
@@ -249,8 +253,10 @@ export function renderPlanViewSvg({
       );
     } else if (showCompactText) {
       parts.push(
-        `<text x="${cx.toFixed(1)}" y="${(cy - 2).toFixed(1)}" text-anchor="middle" fill="#132233" ` +
-          `font-family="'IBM Plex Sans', system-ui, sans-serif" font-size="10.5" font-weight="600" pointer-events="none">${escapeXml(r.name)}</text>` +
+        (hideName
+          ? ''
+          : `<text x="${cx.toFixed(1)}" y="${(cy - 2).toFixed(1)}" text-anchor="middle" fill="#132233" ` +
+            `font-family="'IBM Plex Sans', system-ui, sans-serif" font-size="10.5" font-weight="600" pointer-events="none">${escapeXml(r.name)}</text>`) +
           `<text x="${cx.toFixed(1)}" y="${(cy + 10).toFixed(1)}" text-anchor="middle" fill="#1B5E9E" ` +
           `font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="9" pointer-events="none">${escapeXml(areaLabel)}</text>`
       );
