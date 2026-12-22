@@ -7,6 +7,7 @@ Instructions for coding agents working in `floorplan-sketch` (**Footprint**).
 - **Build CSS**: `npm run build` (compiles `src/input.css` → `dist/tailwind.css` via `@tailwindcss/cli` v4)
 - **Local dev**: `npm run dev` (builds Tailwind CSS and serves on `http://127.0.0.1:4173`)
 - **End-to-end tests**: `npm test` (builds Tailwind CSS and runs Playwright tests in `tests/floorplan.spec.mjs`)
+- **Performance & memory benchmarks**: `npm run bench` (runs `tests/benchmark.spec.mjs` against budgets recorded in `BENCHMARKS.md`)
 
 Always run `npm test` after modifying geometry, rendering, interactions, or UI state.
 

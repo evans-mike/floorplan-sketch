@@ -7,8 +7,9 @@
     "build": "tailwindcss -i ./src/input.css -o ./dist/tailwind.css --minify",
     "watch:css": "tailwindcss -i ./src/input.css -o ./dist/tailwind.css --watch",
     "dev": "npm run build && python3 -m http.server 4173",
-    "test": "npm run build && playwright test",
-    "test:headed": "npm run build && playwright test --headed"
+    "test": "npm run build && playwright test tests/floorplan.spec.mjs",
+    "test:headed": "npm run build && playwright test tests/floorplan.spec.mjs --headed",
+    "bench": "npm run build && playwright test tests/benchmark.spec.mjs --workers=1"
   },
   "devDependencies": {
     "@playwright/test": "^1.52.0",

@@ -7,6 +7,8 @@ docs/
 .git/
 .gitignore
 AGENTS.md
+BENCHMARKS.md
 CONTEXT.md
 README.md
 HOSTING.md
+benchmark-results.json

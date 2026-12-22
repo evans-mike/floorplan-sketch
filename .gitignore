@@ -2,6 +2,7 @@ node_modules/
 dist/
 test-results/
 playwright-report/
+benchmark-results.json
 .DS_Store
 
 # Local Netlify folder

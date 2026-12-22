@@ -54,7 +54,10 @@ Zero frontend framework—pure ES modules styled with **Tailwind CSS v4** and te
 npm install
 npm run dev    # builds Tailwind CSS and serves at http://127.0.0.1:4173
 npm test       # builds Tailwind CSS and runs all 11 Playwright tests
+npm run bench  # runs Playwright CDP memory, DOM, payload & drag benchmarks
 ```
+
+> **Featherweight baseline**: ~203 KB decoded local payload (19.4 KB Tailwind CSS), ~3.2 MB JS heap, `0.03–0.13 ms` area/perimeter geometry math — see [BENCHMARKS.md](BENCHMARKS.md) for 4 / 20 / 50-room baselines and budgets.
 
 ## Architecture
 
