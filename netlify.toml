@@ -2,6 +2,12 @@
   command = "npm run build"
   publish = "."
 
+[[redirects]]
+  from = "https://floorplan.putchapajamazon.com/*"
+  to = "https://footprint.putchapajamazon.com/:splat"
+  status = 301
+  force = true
+
 [[headers]]
   for = "/*"
   [headers.values]

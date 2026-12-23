@@ -476,3 +476,119 @@ export function findNonOverlappingDuplicatePos(room, rooms) {
   }
   return { x: maxX, y: room.y };
 }
+
+/**
+ * Returns true if any room in groupRooms shifted by (dx, dy) overlaps any room in existingRooms.
+ */
+export function groupOverlapsAny(groupRooms, dx, dy, existingRooms, excludeIds = null) {
+  for (const g of groupRooms) {
+    const shifted = { x: g.x + dx, y: g.y + dy, width: g.width, depth: g.depth };
+    for (const r of existingRooms) {
+      if (excludeIds && excludeIds.has(r.id)) continue;
+      if (rectsOverlap(shifted, r)) return r;
+    }
+  }
+  return null;
+}
+
+/**
+ * Find a non-overlapping (dx, dy) translation for pasting or duplicating 1+ rooms
+ * while preserving their exact relative geometry.
+ */
+export function findNonOverlappingGroupOffset(groupRooms, existingRooms, { allowExact = true } = {}) {
+  if (!groupRooms || groupRooms.length === 0) return { dx: 0, dy: 0 };
+
+  if (allowExact && !groupOverlapsAny(groupRooms, 0, 0, existingRooms)) {
+    return { dx: 0, dy: 0 };
+  }
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const r of groupRooms) {
+    minX = Math.min(minX, r.x);
+    minY = Math.min(minY, r.y);
+    maxX = Math.max(maxX, r.x + r.width);
+    maxY = Math.max(maxY, r.y + r.depth);
+  }
+  const groupW = maxX - minX;
+  const groupD = maxY - minY;
+
+  const attempts = [];
+  for (let k = 1; k <= 6; k++) {
+    attempts.push(
+      { dx: k * groupW, dy: 0 },
+      { dx: 0, dy: k * groupD },
+      { dx: -k * groupW, dy: 0 },
+      { dx: 0, dy: -k * groupD }
+    );
+  }
+
+  for (const offset of attempts) {
+    if (!groupOverlapsAny(groupRooms, offset.dx, offset.dy, existingRooms)) {
+      return offset;
+    }
+  }
+
+  // Guaranteed fallback: place flush to the right of all existing rooms on this story
+  let sheetMaxX = maxX;
+  for (const r of existingRooms) {
+    sheetMaxX = Math.max(sheetMaxX, r.x + r.width);
+  }
+  return { dx: sheetMaxX - minX, dy: 0 };
+}
+
+/**
+ * Resolve a dragged multi-room group move from lastValidOffset -> desiredOffset
+ * so no moved room overlaps any unselected room on the same story.
+ */
+export function resolveGroupMoveOffset(origRooms, lastValidOffset, desiredOffset, existingRooms, excludeIds) {
+  if (!groupOverlapsAny(origRooms, desiredOffset.dx, desiredOffset.dy, existingRooms, excludeIds)) {
+    return { dx: desiredOffset.dx, dy: desiredOffset.dy, blocked: false };
+  }
+
+  const candidates = [];
+  // 1. Axis-aligned slides from lastValidOffset
+  if (!groupOverlapsAny(origRooms, desiredOffset.dx, lastValidOffset.dy, existingRooms, excludeIds)) {
+    candidates.push({ dx: desiredOffset.dx, dy: lastValidOffset.dy });
+  }
+  if (!groupOverlapsAny(origRooms, lastValidOffset.dx, desiredOffset.dy, existingRooms, excludeIds)) {
+    candidates.push({ dx: lastValidOffset.dx, dy: desiredOffset.dy });
+  }
+
+  // 2. Push flush against any blocking room's 4 faces
+  for (const g of origRooms) {
+    const shifted = { x: g.x + desiredOffset.dx, y: g.y + desiredOffset.dy, width: g.width, depth: g.depth };
+    for (const r of existingRooms) {
+      if (excludeIds && excludeIds.has(r.id)) continue;
+      if (!rectsOverlap(shifted, r)) continue;
+      const faceOffsets = [
+        { dx: r.x - g.width - g.x, dy: desiredOffset.dy },
+        { dx: r.x + r.width - g.x, dy: desiredOffset.dy },
+        { dx: desiredOffset.dx, dy: r.y - g.depth - g.y },
+        { dx: desiredOffset.dx, dy: r.y + r.depth - g.y },
+      ];
+      for (const opt of faceOffsets) {
+        if (!groupOverlapsAny(origRooms, opt.dx, opt.dy, existingRooms, excludeIds)) {
+          candidates.push(opt);
+        }
+      }
+    }
+  }
+
+  if (candidates.length > 0) {
+    let best = candidates[0];
+    let bestDist = Infinity;
+    for (const c of candidates) {
+      const d = Math.hypot(c.dx - desiredOffset.dx, c.dy - desiredOffset.dy);
+      if (d < bestDist) {
+        bestDist = d;
+        best = c;
+      }
+    }
+    return { dx: best.dx, dy: best.dy, blocked: true };
+  }
+
+  return { dx: lastValidOffset.dx, dy: lastValidOffset.dy, blocked: true };
+}

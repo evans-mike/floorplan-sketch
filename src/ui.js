@@ -104,12 +104,15 @@ export function renderMetricsAndTitleBlock(ctx) {
 
 export function renderInspector(ctx) {
   const { app, el } = ctx;
+  const selectedRooms = ctx.getSelectedRooms();
   const room = ctx.getSelectedRoom();
   const u = app.project.unitSystem;
 
-  if (!room) {
+  if (selectedRooms.length === 0) {
+    el.inspectorTitle.textContent = 'Selected room';
     el.roomActions.classList.add('hidden');
     el.roomForm.classList.add('hidden');
+    el.multiSelectionState.classList.add('hidden');
     el.noSelectionState.classList.remove('hidden');
     if (document.activeElement !== el.defaultWallInput) {
       el.defaultWallInput.value = formatLength(
@@ -120,9 +123,27 @@ export function renderInspector(ctx) {
     return;
   }
 
+  if (selectedRooms.length > 1) {
+    el.inspectorTitle.textContent = `${selectedRooms.length} rooms selected`;
+    el.roomActions.classList.remove('hidden');
+    el.roomForm.classList.add('hidden');
+    el.noSelectionState.classList.add('hidden');
+    el.multiSelectionState.classList.remove('hidden');
+    const metrics = computePlanMetrics(selectedRooms);
+    el.multiCalcArea.textContent = formatAreaVal(metrics.netAreaMm2, u);
+    el.multiCalcBounds.textContent = `${formatLength(metrics.boundingWidthMm, u, { compact: true })} × ${formatLength(
+      metrics.boundingDepthMm,
+      u,
+      { compact: true }
+    )}`;
+    return;
+  }
+
+  el.inspectorTitle.textContent = 'Selected room';
   el.roomActions.classList.remove('hidden');
   el.roomForm.classList.remove('hidden');
   el.noSelectionState.classList.add('hidden');
+  el.multiSelectionState.classList.add('hidden');
 
   const setIfNotFocused = (input, val) => {
     if (document.activeElement !== input) {
@@ -169,7 +190,7 @@ export function renderRoomList(ctx) {
   const multiStory = hasSecondStory(app.project);
   for (const r of rooms) {
     const tint = getTint(r.tint);
-    const isSel = r.id === app.selectedId;
+    const isSel = app.selectedIds.includes(r.id);
     const st = roomStory(r);
     const li = document.createElement('li');
     li.className = `flex items-center gap-2 px-2 py-1.5 rounded border cursor-pointer ${
@@ -201,7 +222,13 @@ export function renderRoomList(ctx) {
     meta.textContent = formatArea(r.width, r.depth, u);
 
     li.append(meta);
-    li.addEventListener('click', () => {
+    li.addEventListener('click', (e) => {
+      if (ctx.isReadOnly()) return;
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        ctx.toggleSelection(r.id);
+        return;
+      }
       if (app.activeStory !== st) {
         app.activeStory = st;
       }
@@ -210,6 +237,7 @@ export function renderRoomList(ctx) {
       ctx.activateInlineLabel({ selectAll: true });
     });
     li.addEventListener('mouseenter', () => {
+      if (ctx.isReadOnly()) return;
       app.hoveredId = r.id;
       ctx.renderOverlays();
     });
@@ -267,7 +295,7 @@ export function renderSavedPlansList(ctx) {
     if (items.length > 1) {
       delBtn = document.createElement('button');
       delBtn.className =
-        'border-0 bg-transparent text-muted hover:text-coral hover:bg-coral/10 cursor-pointer px-1.5 py-0.5 rounded-[3px] text-sm leading-none';
+        'border-0 bg-transparent text-muted hover:text-coral hover:bg-coral/10 cursor-pointer px-1.5 py-0.5 rounded-[3px] text-sm leading-none max-md:hidden';
       delBtn.dataset.role = 'del';
       delBtn.title = 'Delete saved plan';
       delBtn.setAttribute('aria-label', 'Delete saved plan');
@@ -594,26 +622,42 @@ export function setupControls(ctx) {
     }
     // Before typing into the inline label, keep canvas shortcuts seamless
     if (!app.inlineDirty) {
-      if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+      const key = e.key.toLowerCase();
+      if (mod && key === 'z' && !e.shiftKey) {
         e.preventDefault();
         ctx.deactivateInlineLabel({ blur: true });
         ctx.doUndo();
         return;
       }
-      if ((mod && e.key.toLowerCase() === 'z' && e.shiftKey) || (mod && e.key.toLowerCase() === 'y')) {
+      if ((mod && key === 'z' && e.shiftKey) || (mod && key === 'y')) {
         e.preventDefault();
         ctx.deactivateInlineLabel({ blur: true });
         ctx.doRedo();
         return;
       }
-      if (mod && e.key.toLowerCase() === 'd') {
+      if (mod && key === 'c') {
         e.preventDefault();
-        ctx.duplicateSelectedRoom();
+        ctx.copySelectedRooms();
+        return;
+      }
+      if (mod && key === 'x') {
+        e.preventDefault();
+        ctx.cutSelectedRooms();
+        return;
+      }
+      if (mod && key === 'v') {
+        e.preventDefault();
+        ctx.pasteRooms();
+        return;
+      }
+      if (mod && key === 'd') {
+        e.preventDefault();
+        ctx.duplicateSelectedRooms();
         return;
       }
       if (e.key === 'Delete') {
         e.preventDefault();
-        ctx.deleteSelectedRoom();
+        ctx.deleteSelectedRooms();
         return;
       }
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {

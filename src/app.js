@@ -10,7 +10,7 @@ import {
   hasSecondStory,
   roomStory,
 } from './state.js';
-import { findNonOverlappingDuplicatePos } from './geometry.js';
+import { findNonOverlappingGroupOffset } from './geometry.js';
 import {
   renderPlanGridLayer,
   renderPlanRoomsLayer,
@@ -36,13 +36,27 @@ import {
 } from './ui.js';
 
 const MIN_ROOM_MM = 152.4; // 6" minimum room size
+const mobileReadOnlyMql = window.matchMedia('(max-width: 767px)');
+
+function isReadOnly() {
+  return mobileReadOnlyMql.matches;
+}
 
 const app = {
   project: null,
   history: new HistoryStack(60),
-  selectedId: null,
+  selectedIds: [],
+  get selectedId() {
+    return this.selectedIds.length === 1
+      ? this.selectedIds[0]
+      : this.selectedIds[this.selectedIds.length - 1] || null;
+  },
+  set selectedId(id) {
+    this.selectedIds = id ? [id] : [];
+  },
   hoveredId: null,
   activeStory: 1,
+  clipboard: null,
 
   tool: 'sketch',
   spacePanning: false,
@@ -122,10 +136,14 @@ const el = {
   metricOverallBounds: document.getElementById('metric-overall-bounds'),
   metricRoomCount: document.getElementById('metric-room-count'),
 
+  inspectorTitle: document.getElementById('inspector-title'),
   roomActions: document.getElementById('room-actions'),
   btnDupRoom: document.getElementById('btn-dup-room'),
   btnDelRoom: document.getElementById('btn-del-room'),
   noSelectionState: document.getElementById('no-selection-state'),
+  multiSelectionState: document.getElementById('multi-selection-state'),
+  multiCalcArea: document.getElementById('multi-calc-area'),
+  multiCalcBounds: document.getElementById('multi-calc-bounds'),
   defaultWallInput: document.getElementById('default-wall-input'),
   roomForm: document.getElementById('room-form'),
   roomName: document.getElementById('room-name'),
@@ -191,12 +209,13 @@ function getElevationLayout() {
     : 9 * MM_PER_FOOT;
   const maxZ = Math.max(bounds.maxZ, minElevZ);
 
+  const hPad = frontSize.width < 460 ? 56 : 88;
   const pxPerMm = Math.max(
     0.006,
     Math.min(
       app.camera.pxPerMm,
-      Math.max(40, frontSize.width - 88) / Math.max(bounds.width, 3000),
-      Math.max(40, sideSize.width - 88) / Math.max(bounds.depth, 3000),
+      Math.max(40, frontSize.width - hPad) / Math.max(bounds.width, 3000),
+      Math.max(40, sideSize.width - hPad) / Math.max(bounds.depth, 3000),
       Math.max(40, groundY - 28) / maxZ
     )
   );
@@ -216,8 +235,73 @@ function showToast(msg) {
   }, 2400);
 }
 
+function getSelectedRooms() {
+  if (!app.project || app.selectedIds.length === 0) return [];
+  const byId = new Map(app.project.rooms.map((r) => [r.id, r]));
+  const out = [];
+  for (const id of app.selectedIds) {
+    const r = byId.get(id);
+    if (r) out.push(r);
+  }
+  return out;
+}
+
 function getSelectedRoom() {
-  return app.project.rooms.find((r) => r.id === app.selectedId) || null;
+  if (!app.project || app.selectedIds.length !== 1) return null;
+  return app.project.rooms.find((r) => r.id === app.selectedIds[0]) || null;
+}
+
+function setSelection(ids) {
+  const valid = new Set(app.project.rooms.map((r) => r.id));
+  const next = [];
+  for (const id of ids) {
+    if (valid.has(id) && !next.includes(id)) next.push(id);
+  }
+  app.selectedIds = next;
+  if (next.length !== 1) {
+    deactivateInlineLabel({ blur: true });
+  }
+}
+
+function toggleSelection(roomId) {
+  const room = app.project.rooms.find((r) => r.id === roomId);
+  if (!room) return;
+  const targetStory = roomStory(room);
+  const current = getSelectedRooms();
+  const currentStory = current.length > 0 ? roomStory(current[0]) : app.activeStory;
+
+  deactivateInlineLabel({ blur: true });
+
+  if (current.length > 0 && currentStory !== targetStory) {
+    // Switching stories resets selection cleanly to the newly clicked room
+    app.activeStory = targetStory;
+    app.selectedIds = [roomId];
+  } else {
+    app.activeStory = targetStory;
+    if (app.selectedIds.includes(roomId)) {
+      app.selectedIds = app.selectedIds.filter((id) => id !== roomId);
+    } else {
+      app.selectedIds = [...app.selectedIds, roomId];
+    }
+  }
+  renderAll();
+}
+
+function selectAllActiveStory() {
+  const activeRooms = getActiveStoryRooms();
+  if (activeRooms.length === 0) return;
+  deactivateInlineLabel({ blur: true });
+  app.selectedIds = activeRooms.map((r) => r.id);
+  renderAll();
+}
+
+function nextCopiedName(origName, existingRooms) {
+  const used = new Set(existingRooms.map((r) => r.name));
+  if (!used.has(origName)) return origName;
+  const base = origName.replace(/\s+\d+$/, '').trim() || origName;
+  let n = 2;
+  while (used.has(`${base} ${n}`)) n += 1;
+  return `${base} ${n}`;
 }
 
 function getActiveStoryRooms() {
@@ -324,6 +408,7 @@ function renderOverlays() {
       height: planSize.height,
     },
     selectedId: app.selectedId,
+    selectedIds: app.selectedIds,
     hoveredId: app.hoveredId,
     draftRect: app.draftRect,
     snapGuides: app.snapGuides,
@@ -341,6 +426,7 @@ function renderOverlays() {
       },
       groundY: elev.groundY,
       selectedId: app.selectedId,
+      selectedIds: app.selectedIds,
       hoveredId: app.hoveredId,
       snapGuides: app.snapGuides,
     });
@@ -355,6 +441,7 @@ function renderOverlays() {
       },
       groundY: elev.groundY,
       selectedId: app.selectedId,
+      selectedIds: app.selectedIds,
       hoveredId: app.hoveredId,
       snapGuides: app.snapGuides,
     });
@@ -367,7 +454,7 @@ function renderCanvases() {
   const underlayRooms = getUnderlayRooms();
   const story2BaseZMm = hasSecondStory(app.project) ? getStoryBaseZ(app.project, 2) : null;
   const hideLabelRoomId =
-    app.inlineEditing && !app.drag && app.selectedId ? app.selectedId : null;
+    app.inlineEditing && !app.drag && app.selectedIds.length === 1 ? app.selectedIds[0] : null;
 
   el.planSvg.setAttribute('viewBox', `0 0 ${planSize.width} ${planSize.height}`);
   const planView = {
@@ -387,15 +474,17 @@ function renderCanvases() {
     app._gridKeys.plan = planGridKey;
   }
 
+  const interactive = !isReadOnly();
   svgLayers.plan.content.innerHTML = renderPlanRoomsLayer({
     rooms: activeRooms,
     underlayRooms,
     unitSystem: app.project.unitSystem,
     view: planView,
     selectedId: app.selectedId,
+    selectedIds: app.selectedIds,
     hideLabelRoomId,
     showPerimeterDims: app.showPerimeterDims,
-    interactive: true,
+    interactive,
   });
 
   if (app.showElevations) {
@@ -426,7 +515,8 @@ function renderCanvases() {
       groundY: elev.groundY,
       direction: app.frontDirection,
       selectedId: app.selectedId,
-      interactive: true,
+      selectedIds: app.selectedIds,
+      interactive,
     });
 
     const sideView = {
@@ -455,7 +545,8 @@ function renderCanvases() {
       groundY: elev.groundY,
       direction: app.sideDirection,
       selectedId: app.selectedId,
-      interactive: true,
+      selectedIds: app.selectedIds,
+      interactive,
     });
   }
 
@@ -476,9 +567,11 @@ function setActiveStory(story) {
   }
   if (app.activeStory !== target) {
     app.activeStory = target;
-    const sel = getSelectedRoom();
-    if (sel && roomStory(sel) !== target) {
-      app.selectedId = null;
+    const kept = getSelectedRooms()
+      .filter((r) => roomStory(r) === target)
+      .map((r) => r.id);
+    if (kept.length !== app.selectedIds.length) {
+      app.selectedIds = kept;
       deactivateInlineLabel({ blur: true });
     }
     fitToView();
@@ -490,7 +583,7 @@ function setActiveStory(story) {
 function fitToView() {
   const planSize = getSvgSize(el.planSvg);
   const bounds = computeBounds(app.project.rooms);
-  const margin = 76;
+  const margin = planSize.width < 460 ? 64 : 76;
 
   const availW = Math.max(100, planSize.width - margin * 2);
   const availH = Math.max(100, planSize.height - margin * 2);
@@ -542,14 +635,19 @@ function scheduleSave() {
   }, 220);
 }
 
+function pruneSelectionAfterHistory() {
+  const valid = new Set(app.project.rooms.map((r) => r.id));
+  app.selectedIds = app.selectedIds.filter((id) => valid.has(id));
+  if (app.selectedIds.length !== 1) {
+    deactivateInlineLabel({ blur: true });
+  }
+}
+
 function doUndo() {
   const prev = app.history.undo(app.project.rooms);
   if (!prev) return;
   app.project.rooms = prev;
-  if (!app.project.rooms.some((r) => r.id === app.selectedId)) {
-    app.selectedId = null;
-    deactivateInlineLabel({ blur: true });
-  }
+  pruneSelectionAfterHistory();
   scheduleSave();
   renderAll();
 }
@@ -558,40 +656,138 @@ function doRedo() {
   const next = app.history.redo(app.project.rooms);
   if (!next) return;
   app.project.rooms = next;
-  if (!app.project.rooms.some((r) => r.id === app.selectedId)) {
-    app.selectedId = null;
+  pruneSelectionAfterHistory();
+  scheduleSave();
+  renderAll();
+}
+
+function copySelectedRooms() {
+  const selected = getSelectedRooms();
+  if (selected.length === 0) return false;
+  app.clipboard = {
+    sourceStory: roomStory(selected[0]),
+    rooms: selected.map((r) => structuredClone(r)),
+  };
+  showToast(
+    selected.length === 1
+      ? `Copied "${selected[0].name}"`
+      : `Copied ${selected.length} rooms`
+  );
+  return true;
+}
+
+function cutSelectedRooms() {
+  const selected = getSelectedRooms();
+  if (selected.length === 0) return false;
+  app.clipboard = {
+    sourceStory: roomStory(selected[0]),
+    rooms: selected.map((r) => structuredClone(r)),
+  };
+  const cutIds = new Set(selected.map((r) => r.id));
+  app.history.push(app.project.rooms);
+  app.project.rooms = app.project.rooms.filter((r) => !cutIds.has(r.id));
+  app.selectedIds = [];
+  deactivateInlineLabel({ blur: true });
+  scheduleSave();
+  renderAll();
+  showToast(
+    selected.length === 1
+      ? `Cut "${selected[0].name}"`
+      : `Cut ${selected.length} rooms`
+  );
+  return true;
+}
+
+function pasteRooms() {
+  if (!app.clipboard || !app.clipboard.rooms || app.clipboard.rooms.length === 0) {
+    return false;
+  }
+  const targetStory = app.activeStory;
+  const sameStory = getStoryRooms(app.project.rooms, targetStory);
+  const { dx, dy } = findNonOverlappingGroupOffset(app.clipboard.rooms, sameStory, {
+    allowExact: true,
+  });
+
+  app.history.push(app.project.rooms);
+  const working = [...app.project.rooms];
+  const pasted = [];
+  const defaultBaseZ = getStoryBaseZ(app.project, targetStory);
+
+  for (const src of app.clipboard.rooms) {
+    const copy = {
+      ...structuredClone(src),
+      id: generateId('room'),
+      name: nextCopiedName(src.name, working),
+      story: targetStory,
+      baseZ: app.clipboard.sourceStory === targetStory ? (src.baseZ || 0) : defaultBaseZ,
+      x: src.x + dx,
+      y: src.y + dy,
+    };
+    working.push(copy);
+    pasted.push(copy);
+  }
+
+  app.project.rooms = working;
+  // Advance clipboard anchor to pasted position so consecutive Ctrl+V tiles cleanly
+  app.clipboard = {
+    sourceStory: targetStory,
+    rooms: pasted.map((r) => structuredClone(r)),
+  };
+  app.selectedIds = pasted.map((r) => r.id);
+  scheduleSave();
+  renderAll();
+
+  if (pasted.length === 1) {
+    activateInlineLabel({ selectAll: true });
+    showToast(`Pasted "${pasted[0].name}"`);
+  } else {
+    deactivateInlineLabel({ blur: true });
+    showToast(`Pasted ${pasted.length} rooms`);
+  }
+  return true;
+}
+
+function duplicateSelectedRooms() {
+  const selected = getSelectedRooms();
+  if (selected.length === 0) return;
+  const targetStory = roomStory(selected[0]);
+  const sameStory = getStoryRooms(app.project.rooms, targetStory);
+  const { dx, dy } = findNonOverlappingGroupOffset(selected, sameStory, {
+    allowExact: false,
+  });
+
+  app.history.push(app.project.rooms);
+  const working = [...app.project.rooms];
+  const copies = [];
+  for (const room of selected) {
+    const copy = {
+      ...structuredClone(room),
+      id: generateId('room'),
+      name: nextCopiedName(room.name, working),
+      x: room.x + dx,
+      y: room.y + dy,
+    };
+    working.push(copy);
+    copies.push(copy);
+  }
+  app.project.rooms = working;
+  app.selectedIds = copies.map((r) => r.id);
+  scheduleSave();
+  renderAll();
+  if (copies.length === 1) {
+    activateInlineLabel({ selectAll: true });
+  } else {
     deactivateInlineLabel({ blur: true });
   }
-  scheduleSave();
-  renderAll();
 }
 
-function duplicateSelectedRoom() {
-  const room = getSelectedRoom();
-  if (!room) return;
+function deleteSelectedRooms() {
+  const selected = getSelectedRooms();
+  if (selected.length === 0) return;
+  const delIds = new Set(selected.map((r) => r.id));
   app.history.push(app.project.rooms);
-  const sameStory = getStoryRooms(app.project.rooms, roomStory(room));
-  const pos = findNonOverlappingDuplicatePos(room, sameStory);
-  const copy = {
-    ...structuredClone(room),
-    id: generateId('room'),
-    name: `${room.name} 2`,
-    x: pos.x,
-    y: pos.y,
-  };
-  app.project.rooms.push(copy);
-  app.selectedId = copy.id;
-  scheduleSave();
-  renderAll();
-  activateInlineLabel({ selectAll: true });
-}
-
-function deleteSelectedRoom() {
-  const room = getSelectedRoom();
-  if (!room) return;
-  app.history.push(app.project.rooms);
-  app.project.rooms = app.project.rooms.filter((r) => r.id !== room.id);
-  app.selectedId = null;
+  app.project.rooms = app.project.rooms.filter((r) => !delIds.has(r.id));
+  app.selectedIds = [];
   deactivateInlineLabel({ blur: true });
   scheduleSave();
   renderAll();
@@ -609,10 +805,15 @@ const ctx = {
   app,
   el,
   MIN_ROOM_MM,
+  isReadOnly,
   showToast,
   getSvgSize,
   getElevationLayout,
   getSelectedRoom,
+  getSelectedRooms,
+  setSelection,
+  toggleSelection,
+  selectAllActiveStory,
   getActiveStoryRooms,
   nextRoomName,
   nextRoomTint,
@@ -631,15 +832,40 @@ const ctx = {
   scheduleSave,
   doUndo,
   doRedo,
-  duplicateSelectedRoom,
-  deleteSelectedRoom,
+  copySelectedRooms,
+  cutSelectedRooms,
+  pasteRooms,
+  duplicateSelectedRoom: duplicateSelectedRooms,
+  duplicateSelectedRooms,
+  deleteSelectedRoom: deleteSelectedRooms,
+  deleteSelectedRooms,
   renderAll,
 };
 
 const resizeObserver = new ResizeObserver(() => {
-  renderCanvases();
+  if (isReadOnly()) {
+    fitToView();
+  } else {
+    renderCanvases();
+  }
 });
 resizeObserver.observe(el.sheetGrid);
+
+function syncReadOnlyState() {
+  const ro = isReadOnly();
+  el.projectNameInput.readOnly = ro;
+  if (ro) {
+    app.selectedIds = [];
+    app.hoveredId = null;
+    deactivateInlineLabel({ blur: true });
+    if (!app.showElevations) {
+      app.showElevations = true;
+    }
+  }
+  requestAnimationFrame(() => fitToView());
+}
+
+mobileReadOnlyMql.addEventListener('change', syncReadOnlyState);
 
 window.__footprintApp = app;
 
@@ -647,6 +873,7 @@ function init() {
   app.project = loadInitialProject();
   app.activeStory = 1;
   el.projectNameInput.value = app.project.name;
+  el.projectNameInput.readOnly = isReadOnly();
   populateSnapOptions(ctx);
   setupControls(ctx);
   attachCanvasInteractions(ctx);

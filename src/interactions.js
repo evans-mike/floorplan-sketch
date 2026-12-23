@@ -9,8 +9,10 @@ import {
 } from './snap.js';
 import {
   overlapsAny,
+  groupOverlapsAny,
   clampDrawRect,
   resolveMovePosition,
+  resolveGroupMoveOffset,
   resolveAxisMove,
   clampResizeRect,
 } from './geometry.js';
@@ -56,6 +58,7 @@ export function attachCanvasInteractions(ctx) {
   });
 
   el.planSvg.addEventListener('pointerdown', (e) => {
+    if (ctx.isReadOnly()) return;
     if (e.button === 1 || e.button === 2 || app.tool === 'pan' || app.spacePanning) {
       e.preventDefault();
       el.planSvg.setPointerCapture(e.pointerId);
@@ -101,7 +104,44 @@ export function attachCanvasInteractions(ctx) {
       const room = app.project.rooms.find((r) => r.id === roomId);
       if (!room) return;
       e.preventDefault();
+
+      // Ctrl/Cmd + Click toggles multiselect without starting a drag
+      if (e.ctrlKey || e.metaKey) {
+        ctx.toggleSelection(room.id);
+        return;
+      }
+
       el.planSvg.setPointerCapture(e.pointerId);
+
+      // Dragging any room inside an active 2+ selection moves the entire group together
+      if (app.selectedIds.length > 1 && app.selectedIds.includes(room.id)) {
+        const selectedRooms = ctx.getSelectedRooms();
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const r of selectedRooms) {
+          minX = Math.min(minX, r.x);
+          minY = Math.min(minY, r.y);
+          maxX = Math.max(maxX, r.x + r.width);
+          maxY = Math.max(maxY, r.y + r.depth);
+        }
+        app.drag = {
+          type: 'plan-group-move',
+          clickedRoomId: room.id,
+          roomIds: selectedRooms.map((r) => r.id),
+          origRooms: selectedRooms.map((r) => ({ ...r })),
+          groupBounds: { x: minX, y: minY, width: maxX - minX, depth: maxY - minY },
+          lastOffset: { dx: 0, dy: 0 },
+          startX: pt.x,
+          startY: pt.y,
+          hasMoved: false,
+          snapshot: structuredClone(app.project.rooms),
+        };
+        ctx.renderAll();
+        return;
+      }
+
       app.selectedId = room.id;
       app.drag = {
         type: 'plan-move',
@@ -147,6 +187,7 @@ export function attachCanvasInteractions(ctx) {
   });
 
   el.planSvg.addEventListener('pointermove', (e) => {
+    if (ctx.isReadOnly()) return;
     if (!app.drag) {
       const hoverRoom = e.target.closest?.('[data-room-id]');
       const nextHov = hoverRoom ? hoverRoom.dataset.roomId : null;
@@ -202,6 +243,52 @@ export function attachCanvasInteractions(ctx) {
       };
       ctx.renderOverlays();
       ctx.renderMetricsAndTitleBlock();
+      return;
+    }
+
+    if (app.drag.type === 'plan-group-move') {
+      const dx = pt.x - app.drag.startX;
+      const dy = pt.y - app.drag.startY;
+      if (!app.drag.hasMoved && Math.hypot(dx, dy) * app.camera.pxPerMm < 3) {
+        return;
+      }
+      if (!app.drag.hasMoved) {
+        app.drag.hasMoved = true;
+        app.history.push(app.drag.snapshot);
+      }
+      const excludeSet = new Set(app.drag.roomIds);
+      const otherAllRooms = app.project.rooms.filter((r) => !excludeSet.has(r.id));
+      const gb = app.drag.groupBounds;
+      const snapped = snapMovedRoom(
+        gb.x + dx,
+        gb.y + dy,
+        gb.width,
+        gb.depth,
+        otherAllRooms,
+        null,
+        opts
+      );
+      const desiredOffset = { dx: snapped.x - gb.x, dy: snapped.y - gb.y };
+      const targetStory = roomStory(app.drag.origRooms[0]);
+      const sameStoryRooms = getStoryRooms(app.project.rooms, targetStory);
+      const resolved = resolveGroupMoveOffset(
+        app.drag.origRooms,
+        app.drag.lastOffset,
+        desiredOffset,
+        sameStoryRooms,
+        excludeSet
+      );
+      app.drag.lastOffset = { dx: resolved.dx, dy: resolved.dy };
+      const origById = new Map(app.drag.origRooms.map((r) => [r.id, r]));
+      for (const r of app.project.rooms) {
+        const orig = origById.get(r.id);
+        if (orig) {
+          r.x = orig.x + resolved.dx;
+          r.y = orig.y + resolved.dy;
+        }
+      }
+      app.snapGuides = snapped.guides;
+      ctx.renderAll();
       return;
     }
 
@@ -343,6 +430,19 @@ export function attachCanvasInteractions(ctx) {
       return;
     }
 
+    if (d.type === 'plan-group-move') {
+      if (d.hasMoved) {
+        ctx.scheduleSave();
+        ctx.renderAll();
+      } else {
+        // Plain click on one room of a multi-selection collapses to that room & opens inline label
+        app.selectedId = d.clickedRoomId;
+        ctx.renderAll();
+        ctx.activateInlineLabel({ selectAll: true });
+      }
+      return;
+    }
+
     if (d.type === 'plan-move') {
       if (d.hasMoved) {
         ctx.scheduleSave();
@@ -377,6 +477,7 @@ export function attachCanvasInteractions(ctx) {
   el.planSvg.addEventListener(
     'wheel',
     (e) => {
+      if (ctx.isReadOnly()) return;
       e.preventDefault();
       const rect = el.planSvg.getBoundingClientRect();
       const mx = e.clientX - rect.left;
@@ -397,6 +498,7 @@ export function attachCanvasInteractions(ctx) {
   // FRONT ELEVATION INTERACTION (South/North)
   // =========================================================================
   el.frontSvg.addEventListener('pointerdown', (e) => {
+    if (ctx.isReadOnly()) return;
     if (e.button !== 0) return;
     const target = e.target;
     const action = target.dataset?.action;
@@ -410,6 +512,11 @@ export function attachCanvasInteractions(ctx) {
     if (!room) return;
 
     e.preventDefault();
+    if (action !== 'elev-resize' && (e.ctrlKey || e.metaKey)) {
+      ctx.toggleSelection(room.id);
+      return;
+    }
+
     el.frontSvg.setPointerCapture(e.pointerId);
     app.activeStory = roomStory(room);
     app.selectedId = room.id;
@@ -448,6 +555,7 @@ export function attachCanvasInteractions(ctx) {
   });
 
   el.frontSvg.addEventListener('pointermove', (e) => {
+    if (ctx.isReadOnly()) return;
     if (!app.drag) {
       const hoverRoom = e.target.closest?.('[data-room-id]');
       const nextHov = hoverRoom ? hoverRoom.dataset.roomId : null;
@@ -596,6 +704,7 @@ export function attachCanvasInteractions(ctx) {
   // SIDE ELEVATION INTERACTION (East/West — upright side-by-side with South/North)
   // =========================================================================
   el.sideSvg.addEventListener('pointerdown', (e) => {
+    if (ctx.isReadOnly()) return;
     if (e.button !== 0) return;
     const target = e.target;
     const action = target.dataset?.action;
@@ -609,6 +718,11 @@ export function attachCanvasInteractions(ctx) {
     if (!room) return;
 
     e.preventDefault();
+    if (action !== 'elev-resize' && (e.ctrlKey || e.metaKey)) {
+      ctx.toggleSelection(room.id);
+      return;
+    }
+
     el.sideSvg.setPointerCapture(e.pointerId);
     app.activeStory = roomStory(room);
     app.selectedId = room.id;
@@ -647,6 +761,7 @@ export function attachCanvasInteractions(ctx) {
   });
 
   el.sideSvg.addEventListener('pointermove', (e) => {
+    if (ctx.isReadOnly()) return;
     if (!app.drag) {
       const hoverRoom = e.target.closest?.('[data-room-id]');
       const nextHov = hoverRoom ? hoverRoom.dataset.roomId : null;
@@ -780,6 +895,7 @@ export function attachKeyboardShortcuts(ctx) {
   const { app } = ctx;
 
   window.addEventListener('keydown', (e) => {
+    if (ctx.isReadOnly()) return;
     const tag = document.activeElement?.tagName;
     const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
@@ -793,26 +909,45 @@ export function attachKeyboardShortcuts(ctx) {
     if (typing) return;
 
     const mod = e.metaKey || e.ctrlKey;
-    if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+    const key = e.key.toLowerCase();
+
+    if (mod && key === 'z' && !e.shiftKey) {
       e.preventDefault();
       ctx.doUndo();
       return;
     }
-    if ((mod && e.key.toLowerCase() === 'z' && e.shiftKey) || (mod && e.key.toLowerCase() === 'y')) {
+    if ((mod && key === 'z' && e.shiftKey) || (mod && key === 'y')) {
       e.preventDefault();
       ctx.doRedo();
       return;
     }
-    if (mod && e.key.toLowerCase() === 'd') {
+    if (mod && key === 'c') {
+      if (ctx.copySelectedRooms()) e.preventDefault();
+      return;
+    }
+    if (mod && key === 'x') {
+      if (ctx.cutSelectedRooms()) e.preventDefault();
+      return;
+    }
+    if (mod && key === 'v') {
+      if (ctx.pasteRooms()) e.preventDefault();
+      return;
+    }
+    if (mod && key === 'a') {
       e.preventDefault();
-      ctx.duplicateSelectedRoom();
+      ctx.selectAllActiveStory();
+      return;
+    }
+    if (mod && key === 'd') {
+      e.preventDefault();
+      ctx.duplicateSelectedRooms();
       return;
     }
 
     if (e.key === 'Delete' || e.key === 'Backspace') {
-      if (app.selectedId) {
+      if (app.selectedIds.length > 0) {
         e.preventDefault();
-        ctx.deleteSelectedRoom();
+        ctx.deleteSelectedRooms();
       }
       return;
     }
@@ -823,66 +958,71 @@ export function attachKeyboardShortcuts(ctx) {
       return;
     }
 
-    if (e.key.toLowerCase() === 'v' || e.key.toLowerCase() === 'r') {
+    if (!mod && (key === 'v' || key === 'r')) {
       app.tool = 'sketch';
       ctx.updateToolbarState();
       return;
     }
-    if (e.key.toLowerCase() === 'h') {
+    if (!mod && key === 'h') {
       app.tool = 'pan';
       ctx.updateToolbarState();
       return;
     }
-    if (e.key.toLowerCase() === 's' && !mod) {
+    if (!mod && key === 's') {
       app.snapEnabled = !app.snapEnabled;
       ctx.updateToolbarState();
       return;
     }
-    if (e.key.toLowerCase() === 'e') {
+    if (!mod && key === 'e') {
       app.showElevations = !app.showElevations;
       ctx.updateToolbarState();
       requestAnimationFrame(() => ctx.fitToView());
       return;
     }
-    if (e.key.toLowerCase() === 'p') {
+    if (!mod && key === 'p') {
       app.showPerimeterDims = !app.showPerimeterDims;
       ctx.updateToolbarState();
       ctx.renderCanvases();
       return;
     }
-    if (e.key === '1') {
+    if (!mod && e.key === '1') {
       ctx.setActiveStory(1);
       return;
     }
-    if (e.key === '2') {
+    if (!mod && e.key === '2') {
       ctx.setActiveStory(2);
       return;
     }
-    if (e.key === '0') {
+    if (!mod && e.key === '0') {
       ctx.fitToView();
       return;
     }
 
-    // Arrow keys nudge selected room by snap increment (respecting per-story non-overlap)
-    if (app.selectedId && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
-      const room = ctx.getSelectedRoom();
-      if (!room) return;
+    // Arrow keys nudge selected room(s) by snap increment (respecting per-story non-overlap)
+    if (app.selectedIds.length > 0 && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+      const selectedRooms = ctx.getSelectedRooms();
+      if (selectedRooms.length === 0) return;
       e.preventDefault();
       const step = app.snapEnabled ? app.snapStepMm : 25.4;
-      let nextX = room.x;
-      let nextY = room.y;
-      if (e.key === 'ArrowLeft') nextX -= step;
-      if (e.key === 'ArrowRight') nextX += step;
-      if (e.key === 'ArrowUp') nextY -= step;
-      if (e.key === 'ArrowDown') nextY += step;
-      const sameStoryRooms = getStoryRooms(app.project.rooms, roomStory(room));
-      if (overlapsAny({ ...room, x: nextX, y: nextY }, sameStoryRooms, room.id)) {
+      let dx = 0;
+      let dy = 0;
+      if (e.key === 'ArrowLeft') dx = -step;
+      if (e.key === 'ArrowRight') dx = step;
+      if (e.key === 'ArrowUp') dy = -step;
+      if (e.key === 'ArrowDown') dy = step;
+
+      const targetStory = roomStory(selectedRooms[0]);
+      const sameStoryRooms = getStoryRooms(app.project.rooms, targetStory);
+      const excludeIds = new Set(selectedRooms.map((r) => r.id));
+      if (groupOverlapsAny(selectedRooms, dx, dy, sameStoryRooms, excludeIds)) {
         ctx.showToast('Cannot overlap another room');
         return;
       }
       app.history.push(app.project.rooms);
-      room.x = nextX;
-      room.y = nextY;
+      for (const r of selectedRooms) {
+        r.x += dx;
+        r.y += dy;
+      }
       ctx.scheduleSave();
       ctx.renderAll();
     }

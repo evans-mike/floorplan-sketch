@@ -1,10 +1,10 @@
 # Footprint
 
-[![Live App](https://img.shields.io/badge/Live-floorplan.putchapajamazon.com-1B5E9E?style=flat-square)](https://floorplan.putchapajamazon.com)
+[![Live App](https://img.shields.io/badge/Live-footprint.putchapajamazon.com-1B5E9E?style=flat-square)](https://footprint.putchapajamazon.com)
 [![License: MIT](https://img.shields.io/badge/License-MIT-132233?style=flat-square)](LICENSE)
 [![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
-[![Playwright Tests](https://img.shields.io/badge/Playwright-11_E2E_tests-2EAD33?style=flat-square&logo=playwright&logoColor=white)](tests/floorplan.spec.mjs)
-[![Netlify](https://img.shields.io/badge/Deployed_on-Netlify-00C7B7?style=flat-square&logo=netlify&logoColor=white)](https://floorplan.putchapajamazon.com)
+[![Playwright Tests](https://img.shields.io/badge/Playwright-14_E2E_tests-2EAD33?style=flat-square&logo=playwright&logoColor=white)](tests/floorplan.spec.mjs)
+[![Netlify](https://img.shields.io/badge/Deployed_on-Netlify-00C7B7?style=flat-square&logo=netlify&logoColor=white)](https://footprint.putchapajamazon.com)
 
 **A fast, browser-based architectural floorplan and orthographic elevation sketcher.**
 
@@ -17,6 +17,7 @@
 Footprint is built for sketching and aligning rectangular floorplans at drafting speed—with real dimensions, live square footage and exterior perimeter math, and synchronized architectural side elevations directly below and to the right of your plan.
 
 - **1-click draw, 1-click hold to move** — drag empty space to sketch a room with immediate live dimensions; hold and drag any room to snap flush wall-to-wall; right-click drag to pan.
+- **Multiselect & group copy/paste** — `Ctrl/Cmd + Click` to select 2+ rooms, drag or nudge them as a group, and `Ctrl/Cmd + C / X / V` to copy, cut, and paste single rooms or multi-room groups with non-overlapping placement (including aligned cross-story pasting from 1F → 2F).
 - **Instant inline labeling** — selecting or finishing a rectangle places an active cursor directly on the room label so you can type a name and hit `Enter` without leaving the canvas.
 - **Non-overlapping per-story geometry** — magnetic grid and edge/center snapping clamps cleanly against neighboring walls with zero accidental overlap.
 - **Synced upright elevations (default 8' walls)** — two upright elevations sit side-by-side directly below the Plan (**South / North** on the left, **East / West** on the right, always two at a time) sharing the exact same ground line and height scale so you can edit wall heights (`Z`), floor elevations, widths, and depths directly from either view.
@@ -24,6 +25,7 @@ Footprint is built for sketching and aligning rectangular floorplans at drafting
 - **Calculated square footage & exterior perimeter** — exact footprint area (with `1F` / `2F` breakdown) and shared-wall-aware exterior perimeter dimension chains with architectural 45° tick marks.
 - **Imperial & Metric** — switch seamlessly between `ft / in` (`sq ft`) and Metric (`m`, `m²`) with flexible numeric input parsing (`14' 6"`, `14.5'`, `4.2m`, `420cm`).
 - **Local SVG storage & high-DPI export** — auto-saves editable state and standalone composite SVG sheets in `localStorage`, with one-click SVG and 2x PNG downloads (with embedded IBM Plex fonts).
+- **Mobile read-only presentation** — phones render a clean, scrollable architectural sheet (Plan, Title Block stats, South/North & East/West elevations, Room Schedule, unit switcher, and PNG download) while keeping editing focused on desktop.
 
 ---
 
@@ -32,15 +34,17 @@ Footprint is built for sketching and aligning rectangular floorplans at drafting
 | Action | Control |
 |---|---|
 | Draw a room | Left-click + drag on empty Plan canvas |
-| Move a room | Left-click + hold & drag on a room |
+| Move a room (or selected group) | Left-click + hold & drag on a room |
+| Multiselect rooms | `Ctrl/Cmd + Click` rooms (or `Ctrl/Cmd + A` for active story) |
+| Copy / Cut / Paste (1 or 2+ rooms) | `Ctrl/Cmd + C` / `Ctrl/Cmd + X` / `Ctrl/Cmd + V` |
 | Label a selected room | Start typing immediately, then `Enter` |
 | Pan sheet | Right-click + drag, middle-click + drag, or `Space` + drag |
 | Zoom | Scroll wheel (centered on cursor) |
 | Bypass snap | Hold `Alt` while drawing, moving, or resizing |
 | Switch stories | `1` / `2` (or toolbar story switcher) |
-| Nudge selected room | Arrow keys (`↑` `↓` `←` `→`) |
+| Nudge selected room(s) | Arrow keys (`↑` `↓` `←` `→`) |
 | Undo / Redo | `Ctrl/Cmd + Z` / `Ctrl/Cmd + Shift + Z` |
-| Duplicate / Delete | `Ctrl/Cmd + D` / `Delete` |
+| Duplicate / Delete selection | `Ctrl/Cmd + D` / `Delete` |
 | Toggle Elevations / Perimeter / Snap | `E` / `P` / `S` |
 | Fit sheet to view | `0` |
 
@@ -53,7 +57,7 @@ Zero frontend framework—pure ES modules styled with **Tailwind CSS v4** and te
 ```bash
 npm install
 npm run dev    # builds Tailwind CSS and serves at http://127.0.0.1:4173
-npm test       # builds Tailwind CSS and runs all 11 Playwright tests
+npm test       # builds Tailwind CSS and runs all 14 Playwright tests
 npm run bench  # runs Playwright CDP memory, DOM, payload & drag benchmarks
 ```
 

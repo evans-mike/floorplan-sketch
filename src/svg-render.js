@@ -170,6 +170,7 @@ export function renderPlanRoomsLayer({
   unitSystem,
   view,
   selectedId,
+  selectedIds = null,
   hideLabelRoomId = null,
   showPerimeterDims = true,
   interactive = true,
@@ -177,6 +178,8 @@ export function renderPlanRoomsLayer({
   const { panX, panY, pxPerMm } = view;
   const toX = (mm) => mm * pxPerMm + panX;
   const toY = (mm) => mm * pxPerMm + panY;
+  const selSet = new Set(selectedIds || (selectedId ? [selectedId] : []));
+  const showHandles = interactive && selSet.size === 1;
 
   const parts = [];
 
@@ -210,7 +213,7 @@ export function renderPlanRoomsLayer({
     const ry = toY(r.y);
     const rw = r.width * pxPerMm;
     const rh = r.depth * pxPerMm;
-    const isSel = r.id === selectedId;
+    const isSel = selSet.has(r.id);
 
     const stroke = isSel ? '#1B5E9E' : '#132233';
     const strokeW = isSel ? 2.4 : 1.75;
@@ -227,7 +230,7 @@ export function renderPlanRoomsLayer({
     parts.push(
       `<rect x="${rx.toFixed(1)}" y="${ry.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" ` +
         `fill="${tint.fill}" fill-opacity="${isSel ? '0.92' : '0.84'}" stroke="${stroke}" stroke-width="${strokeW}" ` +
-        `class="room-body cursor-grab active:cursor-grabbing" data-action="move" data-room-id="${escapeXml(r.id)}"/>`
+        `class="room-body${interactive ? ' cursor-grab active:cursor-grabbing' : ''}" data-action="move" data-room-id="${escapeXml(r.id)}"/>`
     );
     if (rw > 14 && rh > 14) {
       parts.push(
@@ -263,7 +266,7 @@ export function renderPlanRoomsLayer({
       );
     }
 
-    if (isSel && interactive) {
+    if (isSel && showHandles) {
       const hs = 7;
       const handles = [
         { k: 'nw', x: rx, y: ry, cur: 'nwse-resize' },
@@ -433,6 +436,7 @@ export function renderPlanOverlayLayer({
   unitSystem,
   view,
   selectedId,
+  selectedIds = null,
   hoveredId,
   draftRect,
   snapGuides,
@@ -440,11 +444,39 @@ export function renderPlanOverlayLayer({
   const { panX, panY, pxPerMm, width, height } = view;
   const toX = (mm) => mm * pxPerMm + panX;
   const toY = (mm) => mm * pxPerMm + panY;
+  const selSet = new Set(selectedIds || (selectedId ? [selectedId] : []));
 
   const parts = [];
 
+  // Multi-selection group bounding outline (2+ selected rooms)
+  if (selSet.size > 1) {
+    const selRooms = rooms.filter((r) => selSet.has(r.id));
+    if (selRooms.length > 1) {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const r of selRooms) {
+        minX = Math.min(minX, r.x);
+        minY = Math.min(minY, r.y);
+        maxX = Math.max(maxX, r.x + r.width);
+        maxY = Math.max(maxY, r.y + r.depth);
+      }
+      const pad = 4;
+      const gx = toX(minX) - pad;
+      const gy = toY(minY) - pad;
+      const gw = (maxX - minX) * pxPerMm + pad * 2;
+      const gh = (maxY - minY) * pxPerMm + pad * 2;
+      parts.push(
+        `<rect x="${gx.toFixed(1)}" y="${gy.toFixed(1)}" width="${gw.toFixed(1)}" height="${gh.toFixed(1)}" ` +
+          `fill="none" stroke="#1B5E9E" stroke-width="1.25" stroke-dasharray="5 3" stroke-opacity="0.65" ` +
+          `class="multi-select-box" pointer-events="none"/>`
+      );
+    }
+  }
+
   // Hover highlight outline (drawn in overlay so hovering never touches room DOM)
-  if (hoveredId && hoveredId !== selectedId) {
+  if (hoveredId && !selSet.has(hoveredId)) {
     const hRoom = rooms.find((r) => r.id === hoveredId);
     if (hRoom) {
       const tint = getTint(hRoom.tint);
@@ -627,15 +659,19 @@ export function renderFrontRoomsLayer({
   groundY,
   direction = 'south',
   selectedId,
+  selectedIds = null,
   interactive = true,
 }) {
   const { panX, pxPerMm } = view;
   const toX = (mm) => mm * pxPerMm + panX;
   const toZ = (zMm) => groundY - zMm * pxPerMm;
+  const selSet = new Set(selectedIds || (selectedId ? [selectedId] : []));
+  const showHandles = interactive && selSet.size === 1;
 
   const sorted = [...rooms].sort((a, b) => {
-    if (a.id === selectedId) return 1;
-    if (b.id === selectedId) return -1;
+    const aSel = selSet.has(a.id);
+    const bSel = selSet.has(b.id);
+    if (aSel !== bSel) return aSel ? 1 : -1;
     if (direction === 'south') {
       return (a.y + a.depth) - (b.y + b.depth);
     }
@@ -652,7 +688,7 @@ export function renderFrontRoomsLayer({
     const botY = toZ(baseZ);
     const rh = Math.max(2, botY - topY);
 
-    const isSel = r.id === selectedId;
+    const isSel = selSet.has(r.id);
     const stroke = isSel ? '#1B5E9E' : '#132233';
     const strokeW = isSel ? 2.3 : 1.6;
 
@@ -660,7 +696,7 @@ export function renderFrontRoomsLayer({
     parts.push(
       `<rect x="${rx.toFixed(1)}" y="${topY.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" ` +
         `fill="${tint.fill}" fill-opacity="1" stroke="${stroke}" stroke-width="${strokeW}" ` +
-        `class="elev-body cursor-grab active:cursor-grabbing" data-action="elev-move" data-view="front" data-room-id="${escapeXml(r.id)}"/>`
+        `class="elev-body${interactive ? ' cursor-grab active:cursor-grabbing' : ''}" data-action="elev-move" data-view="front" data-room-id="${escapeXml(r.id)}"/>`
     );
 
     if (rh > 8) {
@@ -681,7 +717,7 @@ export function renderFrontRoomsLayer({
       );
     }
 
-    if (isSel && interactive) {
+    if (isSel && showHandles) {
       const hs = 7;
       const handles = [
         { k: 'top', x: rx + rw / 2, y: topY, cur: 'ns-resize' },
@@ -719,7 +755,7 @@ export function renderFrontRoomsLayer({
   }
   parts.push(`</g>`);
 
-  if (rooms.length > 0 && !selectedId) {
+  if (rooms.length > 0 && selSet.size !== 1) {
     const b = computeBounds(rooms);
     const maxTopY = toZ(b.maxZ);
     const rightX = toX(b.maxX);
@@ -744,13 +780,14 @@ export function renderFrontRoomsLayer({
   return parts.join('\n');
 }
 
-export function renderFrontOverlayLayer({ rooms, view, groundY, selectedId, hoveredId, snapGuides }) {
+export function renderFrontOverlayLayer({ rooms, view, groundY, selectedId, selectedIds = null, hoveredId, snapGuides }) {
   const { panX, pxPerMm, width } = view;
   const toX = (mm) => mm * pxPerMm + panX;
   const toZ = (zMm) => groundY - zMm * pxPerMm;
+  const selSet = new Set(selectedIds || (selectedId ? [selectedId] : []));
   const parts = [];
 
-  if (hoveredId && hoveredId !== selectedId) {
+  if (hoveredId && !selSet.has(hoveredId)) {
     const r = rooms.find((item) => item.id === hoveredId);
     if (r) {
       const tint = getTint(r.tint);
@@ -822,15 +859,19 @@ export function renderSideRoomsLayer({
   groundY,
   direction = 'east',
   selectedId,
+  selectedIds = null,
   interactive = true,
 }) {
   const { panU, pxPerMm } = view;
   const toU = (yMm) => yMm * pxPerMm + panU;
   const toZ = (zMm) => groundY - zMm * pxPerMm;
+  const selSet = new Set(selectedIds || (selectedId ? [selectedId] : []));
+  const showHandles = interactive && selSet.size === 1;
 
   const sorted = [...rooms].sort((a, b) => {
-    if (a.id === selectedId) return 1;
-    if (b.id === selectedId) return -1;
+    const aSel = selSet.has(a.id);
+    const bSel = selSet.has(b.id);
+    if (aSel !== bSel) return aSel ? 1 : -1;
     return direction === 'east' ? (a.x + a.width) - (b.x + b.width) : b.x - a.x;
   });
 
@@ -844,7 +885,7 @@ export function renderSideRoomsLayer({
     const botY = toZ(baseZ);
     const rh = Math.max(2, botY - topY);
 
-    const isSel = r.id === selectedId;
+    const isSel = selSet.has(r.id);
     const stroke = isSel ? '#1B5E9E' : '#132233';
     const strokeW = isSel ? 2.3 : 1.6;
 
@@ -852,7 +893,7 @@ export function renderSideRoomsLayer({
     parts.push(
       `<rect x="${rx.toFixed(1)}" y="${topY.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" ` +
         `fill="${tint.fill}" fill-opacity="1" stroke="${stroke}" stroke-width="${strokeW}" ` +
-        `class="elev-body cursor-grab active:cursor-grabbing" data-action="elev-move" data-view="side" data-room-id="${escapeXml(r.id)}"/>`
+        `class="elev-body${interactive ? ' cursor-grab active:cursor-grabbing' : ''}" data-action="elev-move" data-view="side" data-room-id="${escapeXml(r.id)}"/>`
     );
 
     if (rh > 8) {
@@ -873,7 +914,7 @@ export function renderSideRoomsLayer({
       );
     }
 
-    if (isSel && interactive) {
+    if (isSel && showHandles) {
       const hs = 7;
       const handles = [
         { k: 'top', x: rx + rw / 2, y: topY, cur: 'ns-resize' },
@@ -911,7 +952,7 @@ export function renderSideRoomsLayer({
   }
   parts.push(`</g>`);
 
-  if (rooms.length > 0 && !selectedId) {
+  if (rooms.length > 0 && selSet.size !== 1) {
     const b = computeBounds(rooms);
     const maxTopY = toZ(b.maxZ);
     const rightX = toU(b.maxY);
@@ -941,15 +982,17 @@ export function renderSideOverlayLayer({
   view,
   groundY,
   selectedId,
+  selectedIds = null,
   hoveredId,
   snapGuides,
 }) {
   const { panU, pxPerMm, width } = view;
   const toU = (yMm) => yMm * pxPerMm + panU;
   const toZ = (zMm) => groundY - zMm * pxPerMm;
+  const selSet = new Set(selectedIds || (selectedId ? [selectedId] : []));
   const parts = [];
 
-  if (hoveredId && hoveredId !== selectedId) {
+  if (hoveredId && !selSet.has(hoveredId)) {
     const r = rooms.find((item) => item.id === hoveredId);
     if (r) {
       const tint = getTint(r.tint);

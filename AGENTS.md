@@ -36,7 +36,9 @@ Zero-framework ES modules (`type: "module"`), styled exclusively with **Tailwind
    - Empty Plan canvas + drag draws a new rectangle immediately with live dimensions before `pointerup`.
    - Existing room + hold/drag moves it immediately.
    - Right-click drag (or middle-click / Space+drag) pans the sheet.
-   - Selecting or finishing a rectangle opens an active inline label cursor while preserving single-keystroke shortcuts (`Arrow`, `Delete`, `Ctrl+Z`, `Ctrl+D`) before typing.
+   - Selecting or finishing a rectangle opens an active inline label cursor while preserving single-keystroke shortcuts (`Arrow`, `Delete`, `Ctrl+Z`, `Ctrl+C/X/V`, `Ctrl+D`) before typing.
+   - `Ctrl/Cmd + Click` toggles multi-room selection (`app.selectedIds`) for group move, group duplicate/delete, and multi-room copy/paste (`Ctrl/Cmd + C / X / V`).
+   - Mobile viewports (`< 768px`, `isReadOnly()`) render a clean read-only architectural presentation sheet (Plan, Title Block, Elevations, Room Schedule) with editing interactions disabled.
 3. **Per-story non-overlap**: Flush wall-to-wall touching (0.5 mm tolerance) is allowed; interior overlap between rooms on the **same story** is prohibited across drawing, moving, resizing, duplicating, arrow-nudging, and inspector edits.
 4. **Multi-story elevations**: Story 1 sits on `baseZ = 0`; Story 2 defaults to sitting on top of Story 1 (`getStoryBaseZ`) and renders Story 1 as a dashed ghost underlay in Plan view while stacking both stories vertically in Front & Side Elevations.
 5. **Layered SVG rendering**: Keep `<g data-layer="grid">`, `<g data-layer="content">`, and `<g data-layer="overlay">` separate. Hover and live draft-rect drags should only call `renderOverlays()` without rebuilding static grid/room DOM.
@@ -48,4 +50,4 @@ See `CONTEXT.md`. When expanding beyond the rectangular MVP (doors, windows, fix
 
 ## Deployment
 
-Hosted on Netlify (`floorplan-sketch-pjz`) at `https://floorplan.putchapajamazon.com` (see `HOSTING.md`). Pushing to `main` triggers Netlify's automatic build (`npm run build`, publish `.`).
+Hosted on Netlify (`floorplan-sketch-pjz`) at `https://footprint.putchapajamazon.com` (see `HOSTING.md`). Pushing to `main` triggers Netlify's automatic build (`npm run build`, publish `.`).

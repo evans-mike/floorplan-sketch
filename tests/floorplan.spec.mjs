@@ -562,4 +562,168 @@ test.describe('Footprint floorplan & elevation sketcher', () => {
     await expect(page.getByTestId('metric-total-perimeter')).toHaveText(`116' 0"`);
     await expect(page.getByTestId('metric-total-area')).toHaveText('776 sq ft');
   });
+
+  test('supports single-room Ctrl+C/X/V copy-cut-paste on same story and across stories', async ({ page }) => {
+    await page.getByRole('button', { name: 'New blank' }).click();
+
+    // Draw a 10' x 8' room at (0, 0) -> inline label cursor activates immediately
+    const p1 = await worldFeetToPlanScreen(page, 0, 0);
+    const p2 = await worldFeetToPlanScreen(page, 10, 8);
+    await page.mouse.move(p1.x, p1.y);
+    await page.mouse.down();
+    await page.mouse.move(p2.x, p2.y, { steps: 6 });
+    await page.mouse.up();
+
+    // Immediately press Ctrl+C then Ctrl+V while inline label is untouched (shortcut pass-through!)
+    await expect(page.getByTestId('inline-room-label')).toBeFocused();
+    await page.keyboard.press('Control+c');
+    await page.keyboard.press('Control+v');
+
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(2);
+    await expect(page.getByTestId('metric-total-area')).toHaveText('160 sq ft');
+
+    // Consecutive Ctrl+V tiles a 3rd non-overlapping room cleanly (240 sq ft)
+    await page.keyboard.press('Control+v');
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(3);
+    await expect(page.getByTestId('metric-total-area')).toHaveText('240 sq ft');
+
+    // Cut (Ctrl+X) removes the selected 3rd room; Ctrl+V restores it cleanly
+    await page.keyboard.press('Control+x');
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(2);
+    await expect(page.getByTestId('metric-total-area')).toHaveText('160 sq ft');
+
+    await page.keyboard.press('Control+v');
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(3);
+    await expect(page.getByTestId('metric-total-area')).toHaveText('240 sq ft');
+
+    // Cross-story paste: copy on 1st story, switch to 2nd story, paste at exact aligned (x, y) & 2F baseZ
+    const srcPos = await page.evaluate(() => {
+      const r = window.__footprintApp.project.rooms.find((rm) => rm.id === window.__footprintApp.selectedId);
+      return { x: r.x, y: r.y };
+    });
+    await page.keyboard.press('Control+c');
+    await page.getByRole('button', { name: '+ 2nd story' }).click();
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(0);
+
+    await page.keyboard.press('Control+v');
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(1);
+    await expect(page.getByTestId('input-room-basez')).toHaveValue(`8' 0"`);
+    const pastedPos = await page.evaluate(() => {
+      const r = window.__footprintApp.project.rooms.find((rm) => rm.id === window.__footprintApp.selectedId);
+      return { x: r.x, y: r.y, story: r.story };
+    });
+    expect(pastedPos.story).toBe(2);
+    expect(Math.abs(pastedPos.x - srcPos.x)).toBeLessThan(1);
+    expect(Math.abs(pastedPos.y - srcPos.y)).toBeLessThan(1);
+  });
+
+  test('supports Ctrl+Click multiselect, multi-room copy/paste (2+ rooms), group move, and group delete/undo', async ({ page }) => {
+    // Starter plan has 4 rooms: Living room (16x14), Kitchen (12x10), Bedroom (12x12), Bath (8x8)
+    const livingBody = page.locator('#plan-svg .room-node', { hasText: 'Living room' }).locator('.room-body');
+    const kitchenBody = page.locator('#plan-svg .room-node', { hasText: 'Kitchen' }).locator('.room-body');
+
+    // Click Living room, then Ctrl+Click Kitchen -> 2 rooms selected
+    await livingBody.click();
+    await kitchenBody.click({ modifiers: ['Control'] });
+
+    await expect(page.locator('#plan-svg .room-node.is-selected')).toHaveCount(2);
+    await expect(page.locator('#inspector-title')).toHaveText('2 rooms selected');
+    await expect(page.getByTestId('multi-selection-state')).toBeVisible();
+    await expect(page.getByTestId('multi-calc-area')).toHaveText('344 sq ft');
+    await expect(page.locator('#plan-svg .multi-select-box')).toHaveCount(1);
+
+    // Copy & Paste 2-room group -> 6 rooms total, relative offset between Living & Kitchen preserved, zero overlap!
+    await page.keyboard.press('Control+c');
+    await page.keyboard.press('Control+v');
+
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(6);
+    await expect(page.locator('#plan-svg .room-node.is-selected')).toHaveCount(2);
+    await expect(page.getByTestId('metric-total-area')).toHaveText('896 sq ft'); // 552 + 344
+
+    // Verify pasted pair kept exact relative offset (Kitchen sits flush right of Living: dx = 16', dy = 0)
+    const groupCheck = await page.evaluate(() => {
+      const app = window.__footprintApp;
+      const pasted = app.selectedIds.map((id) => app.project.rooms.find((r) => r.id === id));
+      const pLiving = pasted.find((r) => r.name.startsWith('Living'));
+      const pKitchen = pasted.find((r) => r.name.startsWith('Kitchen'));
+      // Check pairwise non-overlap across all 6 rooms
+      let anyOverlap = false;
+      for (let i = 0; i < app.project.rooms.length; i++) {
+        for (let j = i + 1; j < app.project.rooms.length; j++) {
+          const a = app.project.rooms[i];
+          const b = app.project.rooms[j];
+          if (
+            a.x < b.x + b.width - 0.5 &&
+            a.x + a.width > b.x + 0.5 &&
+            a.y < b.y + b.depth - 0.5 &&
+            a.y + a.depth > b.y + 0.5
+          ) {
+            anyOverlap = true;
+          }
+        }
+      }
+      return {
+        relXFt: Math.round((pKitchen.x - pLiving.x) / 304.8),
+        relYFt: Math.round((pKitchen.y - pLiving.y) / 304.8),
+        anyOverlap,
+      };
+    });
+    expect(groupCheck.relXFt).toBe(16);
+    expect(groupCheck.relYFt).toBe(0);
+    expect(groupCheck.anyOverlap).toBe(false);
+
+    // Delete removes both selected pasted rooms in one Undo step; Ctrl+Z restores both
+    await page.keyboard.press('Delete');
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(4);
+    await expect(page.getByTestId('metric-total-area')).toHaveText('552 sq ft');
+
+    await page.keyboard.press('Control+z');
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(6);
+    await expect(page.getByTestId('metric-total-area')).toHaveText('896 sq ft');
+  });
+
+  test('renders a clean, read-only architectural presentation view on mobile viewports', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(4);
+
+    // Mobile read-only banner is visible; desktop edit controls & inspector are hidden
+    await expect(page.getByTestId('mobile-readonly-banner')).toBeVisible();
+    await expect(page.locator('#tool-sketch')).toBeHidden();
+    await expect(page.locator('#room-inspector-section')).toBeHidden();
+
+    // Zero horizontal overflow on phone width
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+
+    // Plan, Title Block stats, and both elevations render cleanly with non-squashed dimensions
+    const boxes = await Promise.all([
+      page.locator('#plan-pane').boundingBox(),
+      page.locator('#titleblock-pane').boundingBox(),
+      page.locator('#front-pane').boundingBox(),
+      page.locator('#side-pane').boundingBox(),
+    ]);
+    for (const box of boxes) {
+      expect(box.width).toBeGreaterThan(340);
+      expect(box.height).toBeGreaterThan(150);
+    }
+
+    // Read-only guard: dragging or clicking Plan canvas does NOT create or select rooms
+    const planBox = boxes[0];
+    await page.mouse.move(planBox.x + 20, planBox.y + 50);
+    await page.mouse.down();
+    await page.mouse.move(planBox.x + 120, planBox.y + 150, { steps: 5 });
+    await page.mouse.up();
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(4);
+    await expect(page.locator('#plan-svg .room-node.is-selected')).toHaveCount(0);
+
+    // Viewing controls (Metric toggle & elevation view switcher) still work cleanly on mobile
+    await page.getByRole('button', { name: 'Metric' }).click();
+    await expect(page.getByTestId('metric-total-area')).toContainText('m²');
+    await page.getByRole('button', { name: 'North', exact: true }).click();
+    await expect(page.locator('#front-title')).toHaveText('North elevation');
+  });
 });
