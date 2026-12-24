@@ -15,7 +15,7 @@
 
 ## Why Footprint
 
-Footprint is built for sketching and aligning rectangular floorplans at drafting speed—with real dimensions, live square footage and exterior perimeter math, and synchronized architectural side elevations directly below and to the right of your plan.
+Footprint is built for sketching and aligning rectangular floorplans at drafting speed—with real dimensions, live square footage and exterior perimeter math, synchronized upright elevations directly below your plan, and a zero-auth MCP server so AI agents can draft plans directly into shareable links.
 
 - **1-click draw, 1-click hold to move** — drag empty space to sketch a room with immediate live dimensions; hold and drag any room to snap flush wall-to-wall; right-click drag to pan.
 - **Multiselect & group copy/paste** — `Ctrl/Cmd + Click` to select 2+ rooms, drag or nudge them as a group, and `Ctrl/Cmd + C / X / V` to copy, cut, and paste single rooms or multi-room groups with non-overlapping placement (including aligned cross-story pasting from 1F → 2F).
@@ -49,6 +49,12 @@ Connect any Streamable HTTP MCP client (Claude, Cursor, Antigravity, VS Code) di
 - **Prompt**: `sketch_floorplan`
 - **Tools**: `get_rules`, `build_plan`, `inspect_plan`, `add_room`, `update_room`, `remove_room`, `render_sheet`
 - **Bidirectional sharing**: Every MCP response returns a compressed, clickable URL (`https://footprint.putchapajamazon.com/#p=...`) that loads straight into the browser without overwriting existing local plans; click **Link** in the toolbar to copy a `#p=...` link to pass a hand-drawn plan back to an agent.
+
+Quick check with `curl`:
+
+```bash
+curl -s https://footprint.putchapajamazon.com/mcp
+```
 
 ---
 
