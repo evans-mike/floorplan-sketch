@@ -9,6 +9,7 @@
 | Site ID | `3a586c99-21a6-494f-823a-cc404f1e48a1` |
 | Default URL | https://floorplan-sketch-pjz.netlify.app |
 | Public URL | https://footprint.putchapajamazon.com |
+| MCP endpoint | https://footprint.putchapajamazon.com/mcp (Netlify Function `netlify/functions/mcp.mjs`, zero-auth Streamable HTTP) |
 | Legacy redirect | https://floorplan.putchapajamazon.com → 301 to `footprint.putchapajamazon.com` |
 | Netlify account | Mike Evans’s team (`evans-mike`) |
 | Linked GitHub repo | `evans-mike/floorplan-sketch` (`main`, auto-deploy enabled) |

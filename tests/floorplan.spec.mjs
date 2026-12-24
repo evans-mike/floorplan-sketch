@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { handleMcpMessage } from '../src/mcp-core.js';
 
 // Helper to convert world coordinates (in feet) to screen coordinates inside plan-svg
 async function worldFeetToPlanScreen(page, xFt, yFt) {
@@ -725,5 +726,42 @@ test.describe('Footprint floorplan & elevation sketcher', () => {
     await expect(page.getByTestId('metric-total-area')).toContainText('m²');
     await page.getByRole('button', { name: 'North', exact: true }).click();
     await expect(page.locator('#front-title')).toHaveText('North elevation');
+  });
+
+  test('loads an agent-generated MCP #p=... plan URL into the browser without overwriting prior saved plans', async ({ page }) => {
+    // Generate a 2-story plan through the MCP protocol core (same code running at /mcp)
+    const rpc = await handleMcpMessage({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'build_plan',
+        arguments: {
+          name: 'MCP Agent Cottage',
+          unitSystem: 'imperial',
+          rooms: [
+            { name: 'Great room', width: 20, depth: 14, height: 9, tint: 'slate' },
+            { name: 'Kitchen', width: 10, depth: 14, relativeTo: { room: 'Great room', side: 'east' }, tint: 'ochre' },
+            { name: 'Loft', story: 2, width: 14, depth: 14, relativeTo: { room: 'Great room', side: 'over' }, tint: 'sage' },
+          ],
+        },
+      },
+    });
+    const { planToken } = rpc.result.structuredContent;
+
+    // Wait for initial starter plan to persist, then navigate to the agent-generated #p=... URL
+    await expect(page.locator('#tb-saved-indicator')).toHaveText('Saved SVG');
+    await page.goto(`/#p=${planToken}`);
+
+    await expect(page.locator('#project-name-input')).toHaveValue('MCP Agent Cottage');
+    await expect(page.locator('#plan-svg .room-node')).toHaveCount(2); // 2 rooms on 1st story
+    await expect(page.locator('#front-svg .elev-room')).toHaveCount(3); // all 3 rooms stacked in elevation
+    // 1F: 280 + 140 = 420 sq ft; 2F: 196 sq ft; total = 616 sq ft; 1F outer perimeter: 2*(30+14) = 88' 0"
+    await expect(page.getByTestId('metric-total-area')).toHaveText('616 sq ft');
+    await expect(page.getByTestId('metric-area-breakdown')).toContainText('1F 420 sq ft · 2F 196 sq ft');
+    await expect(page.getByTestId('metric-total-perimeter')).toHaveText(`88' 0"`);
+
+    // Prior starter plan is preserved in Saved in browser alongside the newly imported MCP plan
+    await expect(page.locator('#saved-list li')).toHaveCount(2);
   });
 });

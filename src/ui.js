@@ -559,6 +559,10 @@ export function setupControls(ctx) {
     ctx.showToast(`Saved "${app.project.name}"`);
   });
 
+  el.btnCopyLink.addEventListener('click', () => {
+    ctx.copyShareLink();
+  });
+
   el.btnDownloadSvg.addEventListener('click', () => {
     const svg = buildStandaloneSheetSvg(app.project, {
       showElevations: app.showElevations,

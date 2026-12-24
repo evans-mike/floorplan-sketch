@@ -6,7 +6,8 @@ Instructions for coding agents working in `floorplan-sketch` (**Footprint**).
 
 - **Build CSS**: `npm run build` (compiles `src/input.css` → `dist/tailwind.css` via `@tailwindcss/cli` v4)
 - **Local dev**: `npm run dev` (builds Tailwind CSS and serves on `http://127.0.0.1:4173`)
-- **End-to-end tests**: `npm test` (builds Tailwind CSS and runs Playwright tests in `tests/floorplan.spec.mjs`)
+- **End-to-end & MCP tests**: `npm test` (builds Tailwind CSS, runs `tests/mcp.test.mjs`, and runs Playwright tests in `tests/floorplan.spec.mjs`)
+- **MCP protocol tests only**: `npm run test:mcp`
 - **Performance & memory benchmarks**: `npm run bench` (runs `tests/benchmark.spec.mjs` against budgets recorded in `BENCHMARKS.md`)
 
 Always run `npm test` after modifying geometry, rendering, interactions, or UI state.
@@ -28,6 +29,9 @@ Zero-framework ES modules (`type: "module"`), styled exclusively with **Tailwind
 | `src/state.js` | Project/room factories, story helpers (`roomStory`, `getStoryRooms`, `getStoryBaseZ`, `hasSecondStory`), `HistoryStack` |
 | `src/storage.js` | `localStorage` persistence (`footprint:v1:*`) storing editable JSON + standalone composite `<svg>` markup with quota status reporting |
 | `src/export.js` | SVG download and 2x high-DPI PNG export with inline base64 IBM Plex fonts |
+| `src/plan-codec.js` | Stateless `deflate-raw` + base64url `#p=...` URL codec shared by browser and MCP server |
+| `src/mcp-core.js` | Zero-auth Streamable HTTP MCP engine (`get_rules`, `build_plan`, `inspect_plan`, `add_room`, `update_room`, `remove_room`, `render_sheet`, `footprint://rules`, `sketch_floorplan`) |
+| `netlify/functions/mcp.mjs` | Netlify Function v2 handler exposing `/mcp` with CORS and payload guardrails |
 
 ## Core Invariants (Do Not Break)
 

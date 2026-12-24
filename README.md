@@ -3,7 +3,8 @@
 [![Live App](https://img.shields.io/badge/Live-footprint.putchapajamazon.com-1B5E9E?style=flat-square)](https://footprint.putchapajamazon.com)
 [![License: MIT](https://img.shields.io/badge/License-MIT-132233?style=flat-square)](LICENSE)
 [![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
-[![Playwright Tests](https://img.shields.io/badge/Playwright-14_E2E_tests-2EAD33?style=flat-square&logo=playwright&logoColor=white)](tests/floorplan.spec.mjs)
+[![Playwright Tests](https://img.shields.io/badge/Playwright-15_E2E_tests-2EAD33?style=flat-square&logo=playwright&logoColor=white)](tests/floorplan.spec.mjs)
+[![MCP](https://img.shields.io/badge/MCP-Streamable_HTTP-132233?style=flat-square)](https://footprint.putchapajamazon.com/mcp)
 [![Netlify](https://img.shields.io/badge/Deployed_on-Netlify-00C7B7?style=flat-square&logo=netlify&logoColor=white)](https://footprint.putchapajamazon.com)
 
 **A fast, browser-based architectural floorplan and orthographic elevation sketcher.**
@@ -26,6 +27,28 @@ Footprint is built for sketching and aligning rectangular floorplans at drafting
 - **Imperial & Metric** — switch seamlessly between `ft / in` (`sq ft`) and Metric (`m`, `m²`) with flexible numeric input parsing (`14' 6"`, `14.5'`, `4.2m`, `420cm`).
 - **Local SVG storage & high-DPI export** — auto-saves editable state and standalone composite SVG sheets in `localStorage`, with one-click SVG and 2x PNG downloads (with embedded IBM Plex fonts).
 - **Mobile read-only presentation** — phones render a clean, scrollable architectural sheet (Plan, Title Block stats, South/North & East/West elevations, Room Schedule, unit switcher, and PNG download) while keeping editing focused on desktop.
+- **Agent-first MCP server (`/mcp`)** — open, zero-auth Streamable HTTP MCP endpoint at `https://footprint.putchapajamazon.com/mcp` sharing the exact same geometry, non-overlap, and SVG engines so AI agents can draft plans with relative placement (`east`, `south`, `over`), inspect metrics, and return clickable `#p=...` URLs.
+
+---
+
+## Agent / MCP Integration
+
+Connect any Streamable HTTP MCP client (Claude, Cursor, Antigravity, VS Code) directly to `https://footprint.putchapajamazon.com/mcp` — **no auth or API key required**:
+
+```json
+{
+  "mcpServers": {
+    "footprint": {
+      "url": "https://footprint.putchapajamazon.com/mcp"
+    }
+  }
+}
+```
+
+- **Resource**: `footprint://rules` (coordinate axes `+X` East / `+Y` South / `+Z` Up, unit syntax, non-overlap & 2nd-story rules)
+- **Prompt**: `sketch_floorplan`
+- **Tools**: `get_rules`, `build_plan`, `inspect_plan`, `add_room`, `update_room`, `remove_room`, `render_sheet`
+- **Bidirectional sharing**: Every MCP response returns a compressed, clickable URL (`https://footprint.putchapajamazon.com/#p=...`) that loads straight into the browser without overwriting existing local plans; click **Link** in the toolbar to copy a `#p=...` link to pass a hand-drawn plan back to an agent.
 
 ---
 
@@ -57,7 +80,7 @@ Zero frontend framework—pure ES modules styled with **Tailwind CSS v4** and te
 ```bash
 npm install
 npm run dev    # builds Tailwind CSS and serves at http://127.0.0.1:4173
-npm test       # builds Tailwind CSS and runs all 14 Playwright tests
+npm test       # builds Tailwind CSS, runs MCP unit tests, and runs all 15 Playwright tests
 npm run bench  # runs Playwright CDP memory, DOM, payload & drag benchmarks
 ```
 
@@ -78,8 +101,13 @@ src/
   state.js              Room/project factories, story helpers, undo/redo stack
   storage.js            localStorage JSON + SVG persistence with quota handling
   export.js             SVG & 2x PNG export with embedded base64 IBM Plex fonts
+  plan-codec.js         Stateless deflate-raw + base64url #p=... plan URL codec (browser & Node)
+  mcp-core.js           Stateless MCP Streamable HTTP engine (tools, footprint://rules, prompts)
   input.css             Tailwind v4 @theme tokens (zero custom component CSS)
+netlify/functions/
+  mcp.mjs               Netlify Function v2 serving POST/GET /mcp
 tests/
+  mcp.test.mjs          MCP Streamable HTTP & geometry protocol tests
   floorplan.spec.mjs    Playwright end-to-end suite
 ```
 

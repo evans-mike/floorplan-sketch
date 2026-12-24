@@ -24,6 +24,7 @@ import {
   buildStandaloneSheetSvg,
 } from './svg-render.js';
 import { saveProject, loadInitialProject, getStorageSummary } from './storage.js';
+import { decodePlanToken, encodePlanToken, buildPlanUrl } from './plan-codec.js';
 import { attachCanvasInteractions, attachKeyboardShortcuts } from './interactions.js';
 import {
   populateSnapOptions,
@@ -103,6 +104,7 @@ const el = {
   btnUndo: document.getElementById('btn-undo'),
   btnRedo: document.getElementById('btn-redo'),
   btnNewBlank: document.getElementById('btn-new-blank'),
+  btnCopyLink: document.getElementById('btn-copy-link'),
   btnDownloadSvg: document.getElementById('btn-download-svg'),
   btnDownloadPng: document.getElementById('btn-download-png'),
 
@@ -801,12 +803,62 @@ function renderAll() {
   updateToolbarState(ctx);
 }
 
+async function copyShareLink() {
+  try {
+    const token = await encodePlanToken(app.project);
+    const url = buildPlanUrl(token, window.location.origin);
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url);
+    }
+    window.history.replaceState(null, '', `#p=${token}`);
+    showToast('Copied shareable plan link');
+    return url;
+  } catch (err) {
+    showToast('Could not encode plan link');
+    console.error(err);
+    return null;
+  }
+}
+
+async function loadPlanFromHash({ announce = true } = {}) {
+  const hash = window.location.hash || '';
+  if (!hash.startsWith('#p=')) return false;
+  try {
+    const decoded = await decodePlanToken(hash);
+    // Import as a fresh local plan ID so opening a shared/agent link never overwrites existing plans
+    decoded.id = generateId('plan');
+    app.project = decoded;
+    const has1F = getStoryRooms(decoded.rooms, 1).length > 0;
+    const has2F = getStoryRooms(decoded.rooms, 2).length > 0;
+    app.activeStory = !has1F && has2F ? 2 : 1;
+    app.selectedIds = [];
+    app.hoveredId = null;
+    app.history.reset();
+    deactivateInlineLabel({ blur: true });
+    el.projectNameInput.value = app.project.name;
+    populateSnapOptions(ctx);
+    fitToView();
+    persistNow();
+    if (announce) {
+      showToast(`Loaded shared plan "${app.project.name}"`);
+    }
+    return true;
+  } catch (err) {
+    console.warn('Invalid #p= plan token in URL hash:', err);
+    if (announce) {
+      showToast('Invalid plan link — loaded local workspace');
+    }
+    return false;
+  }
+}
+
 const ctx = {
   app,
   el,
   MIN_ROOM_MM,
   isReadOnly,
   showToast,
+  copyShareLink,
   getSvgSize,
   getElevationLayout,
   getSelectedRoom,
@@ -869,7 +921,11 @@ mobileReadOnlyMql.addEventListener('change', syncReadOnlyState);
 
 window.__footprintApp = app;
 
-function init() {
+window.addEventListener('hashchange', () => {
+  loadPlanFromHash({ announce: true });
+});
+
+async function init() {
   app.project = loadInitialProject();
   app.activeStory = 1;
   el.projectNameInput.value = app.project.name;
@@ -879,10 +935,13 @@ function init() {
   attachCanvasInteractions(ctx);
   attachKeyboardShortcuts(ctx);
 
-  requestAnimationFrame(() => {
-    fitToView();
-    persistNow();
-  });
+  const loadedFromHash = await loadPlanFromHash({ announce: true });
+  if (!loadedFromHash) {
+    requestAnimationFrame(() => {
+      fitToView();
+      persistNow();
+    });
+  }
 }
 
 init();
